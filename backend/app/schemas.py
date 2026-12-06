@@ -124,6 +124,7 @@ class IntentSchema(BaseModel):
     urgency: Optional[str] = "normal"
     sustainability_preference: bool = False
     raw_query: str = ""
+    corrected_query: Optional[str] = None
 
 
 class RecommendationExplanation(BaseModel):

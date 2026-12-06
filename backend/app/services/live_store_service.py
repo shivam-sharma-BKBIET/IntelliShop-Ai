@@ -48,7 +48,7 @@ _STOP_WORDS = {
 def build_retail_query(raw_query: str, intent_dict: Optional[dict] = None) -> str:
     """Distill a natural-language shopping sentence into a crisp retail search string."""
     intent_dict = intent_dict or {}
-    raw = (raw_query or "").strip()
+    raw = (intent_dict.get("corrected_query") or raw_query or "").strip()
     # Strip currency + budget expressions like "under ₹70,000", "below 50k", "1.5 lakh"
     cleaned = re.sub(r"(?:under|below|within|above|over|upto)?\s*(?:₹|rs\.?|inr)\s*\d[\d,]*(?:\.\d+)?\s*(?:k|lakh|lac)?\b", " ", raw, flags=re.I)
     cleaned = re.sub(r"(?:under|below|within|upto)?\s*\b\d[\d,]*(?:\.\d+)?\s*(?:k|lakh|lac)\b", " ", cleaned, flags=re.I)
@@ -121,9 +121,9 @@ def _clean_text(text: Optional[str]) -> str:
 
 def _guess_category(name: str, fallback_cat: Optional[str] = None) -> str:
     nl = _clean_text(name).lower()
-    # Strip compatibility clauses & earbud "charging case" phrases before checking category nouns
+    # Strip compatibility clauses & earbud "charging case" phrases without cutting clothing fit terms ("Baggy Fit", "Slim Fit")
     primary_nl = re.sub(
-        r"\b(?:with\s+(?:wireless\s+)?charging\s+case|(?:for|compatible\s+with|supports?|fits?)\s+[^,|()]+)",
+        r"\b(?:with\s+(?:wireless\s+)?charging\s+case|(?:compatible\s+with|designed\s+for|made\s+for|suitable\s+for|supports?)\s+[^,|()]+)",
         " ",
         nl,
     )
@@ -183,7 +183,7 @@ def fetch_croma(query: str, limit: int = 8) -> List[Dict[str, Any]]:
     )
     items: List[Dict[str, Any]] = []
     try:
-        r = httpx.get(url, headers=_HEADERS, timeout=7.0)
+        r = httpx.get(url, headers=_HEADERS, timeout=4.5)
         if r.status_code != 200:
             return items
         data = r.json()
@@ -230,7 +230,7 @@ def fetch_reliance_digital(query: str, limit: int = 8) -> List[Dict[str, Any]]:
     url = f"https://www.reliancedigital.in/ext/raven-api/catalog/v1.0/products?q={quote_plus(query)}&page_size={limit}"
     items: List[Dict[str, Any]] = []
     try:
-        r = httpx.get(url, headers=_HEADERS, timeout=7.0)
+        r = httpx.get(url, headers=_HEADERS, timeout=4.5)
         if r.status_code != 200:
             return items
         data = r.json()
@@ -284,7 +284,7 @@ def fetch_tatacliq(query: str, limit: int = 8) -> List[Dict[str, Any]]:
     )
     items: List[Dict[str, Any]] = []
     try:
-        r = httpx.get(url, headers=_HEADERS, timeout=7.0)
+        r = httpx.get(url, headers=_HEADERS, timeout=4.5)
         if r.status_code != 200:
             return items
         data = r.json()
@@ -335,7 +335,7 @@ def fetch_amazon(query: str, limit: int = 8) -> List[Dict[str, Any]]:
     url = f"https://www.amazon.in/s?k={quote_plus(query)}"
     items: List[Dict[str, Any]] = []
     try:
-        r = httpx.get(url, headers=_HEADERS, timeout=7.0, follow_redirects=True)
+        r = httpx.get(url, headers=_HEADERS, timeout=4.5, follow_redirects=True)
         if r.status_code != 200 or "captcha" in r.text.lower() or "robot check" in r.text.lower():
             return items
         soup = BeautifulSoup(r.text, "html.parser")
@@ -401,7 +401,7 @@ def fetch_snapdeal(query: str, limit: int = 8) -> List[Dict[str, Any]]:
     url = f"https://www.snapdeal.com/search?keyword={quote_plus(query)}"
     items: List[Dict[str, Any]] = []
     try:
-        r = httpx.get(url, headers=_HEADERS, timeout=7.0, follow_redirects=True)
+        r = httpx.get(url, headers=_HEADERS, timeout=4.5, follow_redirects=True)
         if r.status_code != 200:
             return items
         soup = BeautifulSoup(r.text, "html.parser")
@@ -445,35 +445,49 @@ def fetch_snapdeal(query: str, limit: int = 8) -> List[Dict[str, Any]]:
     return items
 
 
-def search_all_live_stores(query: str, limit_per_store: int = 6) -> List[Dict[str, Any]]:
-    """Query all live Indian shopping sources concurrently with a short-lived cache."""
-    cache_key = f"{(query or '').strip().lower()}::{limit_per_store}"
+_NON_ELECTRONICS_CATEGORIES = {"clothing", "footwear", "beauty", "books"}
+
+
+def search_all_live_stores(
+    query: str, limit_per_store: int = 6, category: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    """Query relevant live Indian shopping sources concurrently with a short-lived cache."""
+    cat_key = (category or "all").strip().lower()
+    cache_key = f"{(query or '').strip().lower()}::{cat_key}::{limit_per_store}"
     now = time.monotonic()
     cached = _LIVE_STORE_CACHE.get(cache_key)
     if cached and (now - cached[0]) < _LIVE_CACHE_TTL_SEC:
         return [dict(item) for item in cached[1]]
 
-    fetchers = [
-        ("Croma", fetch_croma),
-        ("Reliance Digital", fetch_reliance_digital),
-        ("Tata CLiQ", fetch_tatacliq),
-        ("Amazon.in", fetch_amazon),
-        ("Snapdeal", fetch_snapdeal),
-    ]
+    if cat_key in _NON_ELECTRONICS_CATEGORIES:
+        # Croma & Reliance Digital only carry electronics/appliances; skip them for fashion/lifestyle queries
+        fetchers = [
+            ("Tata CLiQ", fetch_tatacliq),
+            ("Amazon.in", fetch_amazon),
+            ("Snapdeal", fetch_snapdeal),
+        ]
+    else:
+        fetchers = [
+            ("Croma", fetch_croma),
+            ("Reliance Digital", fetch_reliance_digital),
+            ("Tata CLiQ", fetch_tatacliq),
+            ("Amazon.in", fetch_amazon),
+            ("Snapdeal", fetch_snapdeal),
+        ]
     all_items: List[Dict[str, Any]] = []
     pool = ThreadPoolExecutor(max_workers=len(fetchers))
     try:
         future_map = {pool.submit(fn, query, limit_per_store): name for name, fn in fetchers}
         try:
-            for fut in as_completed(future_map, timeout=7.0):
+            for fut in as_completed(future_map, timeout=4.8):
                 try:
-                    res = fut.result(timeout=5.0)
+                    res = fut.result(timeout=4.5)
                     if res:
                         all_items.extend(res)
                 except Exception as exc:
                     logger.warning("Live store worker %s error: %s", future_map[fut], exc)
         except FuturesTimeoutError:
-            logger.info("Live store search hit 7.0s budget for '%s' (%d items collected)", query, len(all_items))
+            logger.info("Live store search hit 4.8s budget for '%s' (%d items collected)", query, len(all_items))
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 

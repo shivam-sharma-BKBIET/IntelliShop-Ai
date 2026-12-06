@@ -182,6 +182,13 @@ class TestIntentExtraction:
         assert "zara" in rq.lower()
         assert "clothing" not in rq.lower()
 
+    def test_typo_correction_jense_to_jeans(self):
+        result = self.svc.extract_intent("jense")
+        assert result["corrected_query"] == "jeans"
+        assert result["category"] == "clothing"
+        rq = build_retail_query("jense", result)
+        assert rq.lower() == "jeans"
+
 
 # ── Unit: NLU / review analysis ────────────────────────────────────────────────
 
@@ -259,6 +266,7 @@ class TestProductService:
     def test_clothing_category_detection_and_search(self):
         from app.services.live_store_service import _guess_category
         assert _guess_category("Zara Men's Wide Leg Jeans in Blue Denim") == "clothing"
+        assert _guess_category("Gazal Fashions Baggy Fit Clean Look Men's Jeans ( Black )") == "clothing"
         clothing_fixture = [
             {
                 "id": "live-zara-jeans-001",
@@ -279,12 +287,33 @@ class TestProductService:
                 "shipping": {"free": True, "estimated_days": "2-4"},
                 "return_policy": {"days": 7, "type": "replacement"},
                 "sustainability": {},
-            }
+            },
+            {
+                "id": "live-offtopic-fridge-001",
+                "product_name": "Whirlpool Intellifresh Pro 308 Litres Refrigerator",
+                "brand": "Whirlpool",
+                "category": "home_appliance",
+                "source": "Croma",
+                "source_url": "https://www.croma.com/whirlpool-fridge/p/9999",
+                "price": 39990.0,
+                "currency": "INR",
+                "original_price": 48100.0,
+                "discount": 17.0,
+                "rating": 5.0,
+                "review_count": 1,
+                "availability": "In Stock",
+                "specifications": {},
+                "seller": {"name": "Croma", "rating": 4.5},
+                "shipping": {"free": True, "estimated_days": "2-4"},
+                "return_policy": {"days": 7, "type": "replacement"},
+                "sustainability": {},
+            },
         ]
         with patch("app.services.product_service.search_all_live_stores", return_value=clothing_fixture):
-            intent = IntentSchema(category="clothing", brands=["Zara"], raw_query="Jeans zara")
+            intent = IntentSchema(category="clothing", brands=["Zara"], raw_query="jense", corrected_query="jeans")
             results = self.svc.search_products(intent, max_results=5)
             assert len(results) >= 1
+            assert all("refrigerator" not in p["product_name"].lower() for p in results)
             assert any("jeans" in p["product_name"].lower() for p in results)
 
     def test_value_score_bounds(self):

@@ -3,7 +3,9 @@ Live product data service — fetches real products, prices, and multi-store off
 from Indian e-commerce platforms via live_store_service and persists them in SQLite.
 """
 import uuid
+import re
 import logging
+from difflib import SequenceMatcher
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone
 from ..schemas import IntentSchema
@@ -14,6 +16,7 @@ from .live_store_service import (
     fetch_live_cross_store_offers,
     fetch_live_reviews,
     _clean_text,
+    _STOP_WORDS,
 )
 
 logger = logging.getLogger(__name__)
@@ -270,7 +273,8 @@ class ProductService:
         db=None,
     ) -> List[Dict[str, Any]]:
         retail_q = build_retail_query(intent.raw_query, intent.model_dump())
-        live_items = search_all_live_stores(retail_q, limit_per_store=8)
+        norm_cat = self._normalise_category(intent.category) if intent.category else None
+        live_items = search_all_live_stores(retail_q, limit_per_store=8, category=norm_cat)
 
         # Fallback to DB cache only if live network returns empty
         from_live = bool(live_items)
@@ -281,14 +285,31 @@ class ProductService:
         else:
             catalog = []
 
-        filtered = self._filter_products(intent, catalog)
+        # Consensus category check when intent.category is None (prevents off-topic store noise like fridges for apparel queries)
+        effective_intent = intent
+        if not norm_cat and from_live and catalog:
+            q_source = intent.corrected_query or intent.raw_query or ""
+            q_toks = [t for t in re.findall(r"[a-z0-9]+", q_source.lower()) if len(t) > 2 and t not in _STOP_WORDS]
+            cat_counts: Dict[str, int] = {}
+            for p in catalog:
+                pc = self._normalise_category(p.get("category") or "")
+                if pc in ("electronics", "accessories", ""):
+                    continue
+                blob = f"{(p.get('product_name') or '').lower()} {(p.get('brand') or '').lower()} {pc}"
+                if not q_toks or any(tok in blob for tok in q_toks):
+                    cat_counts[pc] = cat_counts.get(pc, 0) + 1
+            if cat_counts:
+                top_cat, top_cnt = max(cat_counts.items(), key=lambda kv: kv[1])
+                if top_cnt >= 2:
+                    effective_intent = intent.model_copy(update={"category": top_cat})
+
+        filtered = self._filter_products(effective_intent, catalog)
         # If live stores returned items for this exact query but strict category matching dropped all of them
         # (e.g. an unfamiliar category string from the LLM), fall back to keyword/budget relevance on live items.
         if not filtered and from_live and catalog:
             relaxed_intent = intent.model_copy(update={"category": None})
             filtered = self._filter_products(relaxed_intent, catalog)
-            if intent.category:
-                norm_cat = self._normalise_category(intent.category)
+            if norm_cat:
                 if norm_cat != "accessories":
                     filtered = [p for p in filtered if self._normalise_category(p.get("category") or "") != "accessories"]
                 min_floor = self._CATEGORY_MIN_PRICE.get(norm_cat)
@@ -299,16 +320,16 @@ class ProductService:
             from .. import models
             seen_ids = {p["id"] for p in filtered}
             db_q = db.query(models.Product)
-            if intent.category:
-                norm_cat = self._normalise_category(intent.category)
-                db_q = db_q.filter(models.Product.category == norm_cat)
+            sup_cat = self._normalise_category(effective_intent.category) if effective_intent.category else None
+            if sup_cat:
+                db_q = db_q.filter(models.Product.category == sup_cat)
             db_candidates = [
                 self._product_to_dict(r)
                 for r in db_q.order_by(models.Product.last_updated.desc()).limit(100).all()
                 if r.id not in seen_ids
             ]
             if db_candidates:
-                filtered.extend(self._filter_products(intent, db_candidates))
+                filtered.extend(self._filter_products(effective_intent, db_candidates))
                 filtered.sort(key=lambda x: x.get("_score", 0), reverse=True)
         return filtered[:max_results]
 
@@ -317,10 +338,34 @@ class ProductService:
     ) -> List[Dict[str, Any]]:
         results = []
         category = self._normalise_category(intent.category) if intent.category else None
+        q_source = f"{intent.corrected_query or ''} {intent.raw_query or ''}".strip().lower()
+        q_tokens = list(dict.fromkeys(
+            t for t in re.findall(r"[a-z0-9]+", q_source)
+            if len(t) > 2 and t not in _STOP_WORDS and not t.isdigit()
+        ))
+
         for product in catalog:
             score = 0.0
             prod_cat = self._normalise_category(product.get("category") or "")
             prod_name_l = (product.get("product_name") or "").lower()
+            brand_l = (product.get("brand") or "").lower()
+            prod_blob = f"{prod_name_l} {brand_l} {prod_cat}"
+            prod_words = set(re.findall(r"[a-z0-9]+", prod_blob))
+
+            # Exact + fuzzy query token matching
+            token_hits = 0
+            for tok in q_tokens:
+                if tok in prod_blob:
+                    score += 18
+                    token_hits += 1
+                elif len(tok) >= 4 and any(SequenceMatcher(None, tok, w).ratio() >= 0.76 for w in prod_words if len(w) >= 4):
+                    score += 12
+                    token_hits += 1
+
+            brand_matched = bool(
+                intent.brands
+                and (brand_l in [b.lower() for b in intent.brands] or any(b.lower() in prod_name_l for b in intent.brands))
+            )
 
             if category:
                 if prod_cat == "accessories" and category != "accessories":
@@ -328,10 +373,7 @@ class ProductService:
                 if prod_cat == category or (category in prod_name_l and prod_cat in ("electronics", category)):
                     score += 40
                 elif prod_cat == "electronics" and category not in ("laptop", "smartphone", "tablet", "television", "headphones", "smartwatch"):
-                    # Generic fallback category: keep if query tokens or brands match the product
-                    q_toks = [t for t in (intent.raw_query or "").lower().split() if len(t) > 2]
-                    brand_l = (product.get("brand") or "").lower()
-                    if any(tok in prod_name_l or tok in brand_l for tok in q_toks):
+                    if token_hits > 0 or brand_matched:
                         score += 18
                     else:
                         continue
@@ -342,6 +384,9 @@ class ProductService:
                 if min_floor and price_val > 0 and (not intent.budget or intent.budget >= min_floor) and price_val < min_floor:
                     continue
             else:
+                # Without a known category, reject completely off-topic items (e.g. refrigerators when searching "jense")
+                if q_tokens and token_hits == 0 and not brand_matched:
+                    continue
                 score += 5
 
             # Budget filter (strictly prefer <= budget; tolerate up to +15% only with penalty)
@@ -370,11 +415,8 @@ class ProductService:
                     score -= 28 if (heavy_uc or (intent.budget or 0) >= 35000) else 8
 
             # Brand match
-            if intent.brands:
-                if (product.get("brand") or "").lower() in [b.lower() for b in intent.brands] or any(
-                    b.lower() in prod_name_l for b in intent.brands
-                ):
-                    score += 30
+            if brand_matched:
+                score += 30
 
             # RAM spec match
             if intent.specifications.get("ram"):
@@ -389,14 +431,6 @@ class ProductService:
                 prod_text = (str(product.get("specifications", {})) + " " + prod_name_l).lower()
                 if uc_lower in prod_text:
                     score += 8
-
-            # Keyword overlap from raw_query
-            if intent.raw_query:
-                q_tokens = [t for t in intent.raw_query.lower().split() if len(t) > 2]
-                prod_blob = f"{prod_name_l} {(product.get('brand') or '').lower()} {prod_cat}"
-                for tok in q_tokens:
-                    if tok in prod_blob:
-                        score += 6
 
             score += (product.get("rating") or 0) * 5
             if intent.budget and product.get("price") and product["price"] <= intent.budget:

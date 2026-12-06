@@ -7,11 +7,79 @@ not configured.
 import re
 import json
 import logging
+from difflib import get_close_matches
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from typing import Optional
 from ..config import settings, is_service_allowed
 
 logger = logging.getLogger(__name__)
+
+_TYPO_MAP = {
+    "jense": "jeans", "jeens": "jeans", "jens": "jeans", "jaens": "jeans", "jeanz": "jeans",
+    "shrit": "shirt", "shart": "shirt", "tshrit": "tshirt", "t-shrit": "t-shirt",
+    "jaket": "jacket", "jackets": "jackets", "hoddie": "hoodie", "huddie": "hoodie",
+    "leptop": "laptop", "laptp": "laptop", "labtop": "laptop", "lapto": "laptop",
+    "fone": "phone", "phne": "phone", "mobail": "mobile", "mobil": "mobile", "smartphne": "smartphone",
+    "hedphone": "headphone", "hedphones": "headphones", "earphne": "earphone", "erbuds": "earbuds",
+    "shose": "shoes", "shooes": "shoes", "shoez": "shoes", "sneekers": "sneakers", "snikers": "sneakers",
+    "wach": "watch", "smartwach": "smartwatch", "camra": "camera", "cemera": "camera",
+    "friz": "fridge", "refregerator": "refrigerator", "refridgerator": "refrigerator",
+    "televison": "television", "parfume": "perfume", "perfum": "perfume",
+    "kurtha": "kurta", "sari": "saree", "trowser": "trouser", "undr": "under", "belw": "below",
+}
+
+_SHOPPING_VOCAB = sorted(set(_TYPO_MAP.values()) | {
+    "laptop", "laptops", "notebook", "macbook", "thinkpad", "ideapad", "vivobook", "inspiron",
+    "smartphone", "smartphones", "mobile", "mobiles", "phone", "phones", "iphone", "galaxy",
+    "oneplus", "redmi", "xiaomi", "realme", "vivo", "oppo", "motorola", "pixel", "nothing", "poco", "iqoo",
+    "headphones", "headphone", "earphones", "earphone", "earbuds", "airpods", "headset", "neckband",
+    "smartwatch", "watch", "watches", "tablet", "tablets", "ipad", "television", "smart",
+    "jeans", "denim", "shirt", "shirts", "tshirt", "t-shirt", "trouser", "trousers", "pants",
+    "jacket", "jackets", "hoodie", "hoodies", "sweater", "sweatshirt", "kurta", "kurti", "saree",
+    "dress", "dresses", "skirt", "shorts", "blazer", "coat", "chino", "chinos", "jogger", "joggers",
+    "shoes", "shoe", "sneakers", "sneaker", "footwear", "sandal", "sandals", "loafer", "boots",
+    "camera", "dslr", "mirrorless", "gopro", "playstation", "xbox", "nintendo", "console",
+    "refrigerator", "fridge", "washing", "machine", "microwave", "conditioner", "vacuum", "fryer",
+    "perfume", "fragrance", "serum", "sunscreen", "shampoo", "lipstick", "moisturizer", "cleanser",
+    "speaker", "soundbar", "monitor", "keyboard", "mouse", "charger", "backpack", "bag", "wallet",
+    "zara", "nike", "adidas", "puma", "reebok", "skechers", "bata", "woodland", "levis", "snitch",
+    "apple", "dell", "lenovo", "asus", "acer", "samsung", "sony", "boat", "fossil", "casio", "titan",
+    "canon", "nikon", "philips", "dyson", "whirlpool", "godrej", "under", "below", "budget", "gaming",
+})
+
+_NON_CORRECT_WORDS = {
+    "the", "and", "for", "with", "from", "best", "good", "top", "new", "mens", "men", "women",
+    "womens", "boys", "girls", "kids", "black", "white", "blue", "red", "grey", "green", "pink",
+    "slim", "regular", "baggy", "wide", "high", "low", "mini", "pro", "max", "plus", "ultra",
+    "air", "lite", "core", "gen", "sale", "deal", "buy", "now", "wait", "price", "cheap", "review",
+}
+
+
+def correct_shopping_query(query: str) -> tuple[str, bool]:
+    """Fast (<1ms) typo correction for common shopping terms and brands."""
+    if not query:
+        return "", False
+    tokens = re.findall(r"[A-Za-z0-9\-\+&']+|[^\w\s]+|\s+", query)
+    changed = False
+    out = []
+    vocab_set = set(_SHOPPING_VOCAB)
+    for tok in tokens:
+        low = tok.lower()
+        if not tok.isalpha() or len(low) < 4 or low in vocab_set or low in _NON_CORRECT_WORDS:
+            out.append(tok)
+            continue
+        if low in _TYPO_MAP:
+            out.append(_TYPO_MAP[low])
+            changed = True
+            continue
+        matches = get_close_matches(low, _SHOPPING_VOCAB, n=1, cutoff=0.78)
+        if matches and matches[0] != low:
+            out.append(matches[0])
+            changed = True
+        else:
+            out.append(tok)
+    corrected = "".join(out).strip()
+    return corrected, changed
 
 
 
@@ -79,10 +147,11 @@ class WatsonxService:
         return None
 
     def extract_intent(self, query: str) -> dict:
-        # Run fast deterministic NLP parse first (<1ms); only hit remote LLM when category & brands are ambiguous.
+        # Run fast deterministic NLP + typo correction first (<1ms); only hit LLM when category & brands are ambiguous.
         fast = self._demo_intent(query)
         if not self.demo_mode and not fast.get("category") and not fast.get("brands"):
             try:
+                search_text = fast.get("corrected_query") or query
                 prompt = (
                     "You are a shopping intent extraction system.\n"
                     "Extract structured shopping intent from the query below.\n"
@@ -90,12 +159,14 @@ class WatsonxService:
                     "category (string|null), budget (number|null), currency (string, default 'INR'), brands (list of strings),\n"
                     "specifications (dict), use_cases (list of strings), priorities (list of strings),\n"
                     "urgency ('high'|'normal'|'low'), sustainability_preference (bool), raw_query (string).\n\n"
-                    f"Query: {query}\n\nJSON:"
+                    f"Query: {search_text}\n\nJSON:"
                 )
-                response = self._call_model(prompt, max_tokens=250, timeout_sec=8.0)
+                response = self._call_model(prompt, max_tokens=200, timeout_sec=3.5)
                 result = self._extract_first_json(response)
                 if result:
                     result["raw_query"] = query
+                    if fast.get("corrected_query"):
+                        result["corrected_query"] = fast["corrected_query"]
                     return self._normalise_intent(result)
             except Exception as exc:
                 logger.warning("watsonx intent extraction failed: %s", exc)
@@ -165,43 +236,49 @@ class WatsonxService:
         intent["urgency"] = urgency if urgency in ("high", "normal", "low") else "normal"
         intent["sustainability_preference"] = bool(intent.get("sustainability_preference", False))
         intent["raw_query"] = str(intent.get("raw_query") or "")
+        cq = intent.get("corrected_query")
+        intent["corrected_query"] = str(cq).strip() if isinstance(cq, str) and cq.strip() else None
         return intent
 
     def _demo_intent(self, query: str) -> dict:
-        ql = query.lower()
+        corrected, was_corrected = correct_shopping_query(query)
+        ql = (corrected or query).lower()
         intent = {
             "category": None, "budget": None, "currency": "INR",
             "brands": [], "specifications": {}, "use_cases": [],
             "priorities": [], "urgency": "normal",
             "sustainability_preference": False, "raw_query": query,
+            "corrected_query": corrected if was_corrected else None,
         }
         # Category — order matters: more specific before generic
         if any(w in ql for w in ["laptop", "notebook", "macbook", "thinkpad", "ideapad", "vivobook", "pavilion"]):
             intent["category"] = "laptop"
-        elif any(w in ql for w in ["headphone", "earphone", "earbud", "earbuds", "airpods"]):
+        elif any(w in ql for w in ["headphone", "earphone", "earbud", "earbuds", "airpods", "headset", "neckband"]):
             intent["category"] = "headphones"
         elif any(w in ql for w in ["smartphone", "mobile phone", "iphone", "galaxy s", "oneplus", "5g phone"]):
             intent["category"] = "smartphone"
-        elif any(w in ql for w in ["phone"]) and not any(w in ql for w in ["headphone", "earphone"]):
+        elif any(w in ql for w in ["phone", "mobile"]) and not any(w in ql for w in ["headphone", "earphone"]):
             intent["category"] = "smartphone"
         elif any(w in ql for w in ["tablet", "ipad"]):
             intent["category"] = "tablet"
-        elif any(w in ql for w in ["tv", "television"]):
+        elif any(w in ql for w in ["tv", "television", "qled", "oled tv", "smart tv"]):
             intent["category"] = "television"
         elif any(w in ql for w in ["shoe", "sneaker", "footwear", "running shoe", "sandal", "loafer", "boot"]):
             intent["category"] = "footwear"
         elif any(w in ql for w in ["smartwatch", "watch"]):
             intent["category"] = "smartwatch"
-        elif re.search(r"\b(?:jeans|denim|shirt|t-?shirt|trouser|trousers|pants|chino|jogger|jacket|hoodie|sweatshirt|sweater|kurta|kurti|saree|dress|skirt|shorts|blazer|coat|clothing|apparel|fashion|outfit)\b", ql):
+        elif re.search(r"\b(?:jeans|denim|shirt|t-?shirt|tshirt|trouser|trousers|pants|chino|chinos|jogger|joggers|jacket|hoodie|sweatshirt|sweater|kurta|kurti|saree|dress|skirt|shorts|blazer|coat|clothing|apparel|fashion|outfit)\b", ql):
             intent["category"] = "clothing"
         elif re.search(r"\b(?:camera|dslr|mirrorless|gopro)\b", ql):
             intent["category"] = "camera"
         elif re.search(r"\b(?:playstation|ps5|xbox|nintendo|gaming console)\b", ql):
             intent["category"] = "gaming"
-        elif re.search(r"\b(?:perfume|fragrance|skincare|serum|sunscreen|shampoo|lipstick)\b", ql):
+        elif re.search(r"\b(?:perfume|fragrance|skincare|serum|sunscreen|shampoo|lipstick|moisturizer|cleanser)\b", ql):
             intent["category"] = "beauty"
-        elif re.search(r"\b(?:washing machine|refrigerator|microwave|air conditioner|air fryer|water purifier|vacuum)\b", ql):
+        elif re.search(r"\b(?:washing machine|refrigerator|fridge|freezer|microwave|air conditioner|air fryer|water purifier|vacuum|mixer|grinder|geyser)\b", ql):
             intent["category"] = "home_appliance"
+        elif re.search(r"\b(?:backpack|laptop bag|charger|adapter|powerbank|power bank|keyboard|mouse|speaker|soundbar|monitor|webcam)\b", ql):
+            intent["category"] = "accessories"
         # Brands
         brand_map = {
             "apple": "Apple", "macbook": "Apple", "iphone": "Apple", "ipad": "Apple",

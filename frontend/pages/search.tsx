@@ -718,6 +718,7 @@ export default function SearchPage() {
             background: 'rgba(99,102,241,0.06)', border: '1px solid rgba(99,102,241,0.15)', borderRadius: 10,
           }}>
             <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent2)', letterSpacing: '0.5px', marginRight: 4 }}>INTENT</span>
+            {intent.corrected_query && <span style={{ fontSize: 12, background: 'rgba(6,182,212,0.12)', color: '#06b6d4', padding: '2px 10px', borderRadius: 10, fontWeight: 600 }}>Understood: &ldquo;{intent.corrected_query as string}&rdquo;</span>}
             {intent.category && <span style={{ fontSize: 12, background: 'rgba(99,102,241,0.15)', color: 'var(--accent2)', padding: '2px 10px', borderRadius: 10, fontWeight: 600 }}>{intent.category as string}</span>}
             {intent.budget && <span style={{ fontSize: 12, background: 'rgba(34,197,94,0.1)', color: '#22c55e', padding: '2px 10px', borderRadius: 10, fontWeight: 600 }}>₹{(intent.budget as number).toLocaleString('en-IN')}</span>}
             {(intent.specifications as Record<string,string>)?.ram && <span style={{ fontSize: 12, background: 'rgba(168,85,247,0.1)', color: '#a855f7', padding: '2px 10px', borderRadius: 10, fontWeight: 600 }}>{(intent.specifications as Record<string,string>).ram} RAM</span>}
