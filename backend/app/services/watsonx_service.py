@@ -22,9 +22,18 @@ class WatsonxService:
         "phones": "smartphone", "phone": "smartphone", "mobile": "smartphone",
         "mobiles": "smartphone", "smartphones": "smartphone", "cellphone": "smartphone",
         "headphone": "headphones", "earphone": "headphones", "earphones": "headphones",
-        "earbud": "headphones", "earbuds": "headphones",
+        "earbud": "headphones", "earbuds": "headphones", "audio": "headphones",
         "tv": "television", "tvs": "television", "televisions": "television",
         "tablet": "tablet", "tablets": "tablet", "ipad": "tablet",
+        "shoes": "footwear", "shoe": "footwear", "sneakers": "footwear", "sneaker": "footwear",
+        "watch": "smartwatch", "watches": "smartwatch", "smartwatches": "smartwatch",
+        "apparel": "clothing", "fashion": "clothing", "clothes": "clothing",
+        "garment": "clothing", "garments": "clothing", "menswear": "clothing", "womenswear": "clothing",
+        "jeans": "clothing", "denim": "clothing", "shirt": "clothing", "shirts": "clothing",
+        "t-shirt": "clothing", "tshirt": "clothing", "jacket": "clothing", "jackets": "clothing",
+        "dress": "clothing", "dresses": "clothing", "kurta": "clothing", "hoodie": "clothing",
+        "cameras": "camera", "perfume": "beauty", "perfumes": "beauty", "skincare": "beauty",
+        "book": "books", "appliance": "home_appliance", "appliances": "home_appliance",
     }
     _USE_CASE_SPEC_KEYS = {"purpose", "use_case", "usecase", "usage", "intended_use"}
 
@@ -179,10 +188,20 @@ class WatsonxService:
             intent["category"] = "tablet"
         elif any(w in ql for w in ["tv", "television"]):
             intent["category"] = "television"
-        elif any(w in ql for w in ["shoe", "sneaker", "footwear", "running shoe"]):
+        elif any(w in ql for w in ["shoe", "sneaker", "footwear", "running shoe", "sandal", "loafer", "boot"]):
             intent["category"] = "footwear"
         elif any(w in ql for w in ["smartwatch", "watch"]):
             intent["category"] = "smartwatch"
+        elif re.search(r"\b(?:jeans|denim|shirt|t-?shirt|trouser|trousers|pants|chino|jogger|jacket|hoodie|sweatshirt|sweater|kurta|kurti|saree|dress|skirt|shorts|blazer|coat|clothing|apparel|fashion|outfit)\b", ql):
+            intent["category"] = "clothing"
+        elif re.search(r"\b(?:camera|dslr|mirrorless|gopro)\b", ql):
+            intent["category"] = "camera"
+        elif re.search(r"\b(?:playstation|ps5|xbox|nintendo|gaming console)\b", ql):
+            intent["category"] = "gaming"
+        elif re.search(r"\b(?:perfume|fragrance|skincare|serum|sunscreen|shampoo|lipstick)\b", ql):
+            intent["category"] = "beauty"
+        elif re.search(r"\b(?:washing machine|refrigerator|microwave|air conditioner|air fryer|water purifier|vacuum)\b", ql):
+            intent["category"] = "home_appliance"
         # Brands
         brand_map = {
             "apple": "Apple", "macbook": "Apple", "iphone": "Apple", "ipad": "Apple",
@@ -191,6 +210,13 @@ class WatsonxService:
             "realme": "Realme", "redmi": "Xiaomi", "xiaomi": "Xiaomi",
             "vivo": "Vivo", "iqoo": "iQOO", "motorola": "Motorola", "nothing": "Nothing",
             "sony": "Sony", "jbl": "JBL", "boat": "boAt", "lg": "LG", "nike": "Nike", "adidas": "Adidas",
+            "zara": "Zara", "h&m": "H&M", "levis": "Levi's", "levi's": "Levi's",
+            "puma": "Puma", "reebok": "Reebok", "skechers": "Skechers", "bata": "Bata",
+            "woodland": "Woodland", "allen solly": "Allen Solly", "peter england": "Peter England",
+            "us polo": "U.S. Polo Assn.", "wrangler": "Wrangler", "pepe jeans": "Pepe Jeans",
+            "jack & jones": "Jack & Jones", "mufti": "Mufti", "roadster": "Roadster",
+            "hrx": "HRX", "wrogn": "Wrogn", "fossil": "Fossil", "casio": "Casio", "titan": "Titan",
+            "canon": "Canon", "nikon": "Nikon", "philips": "Philips", "dyson": "Dyson",
         }
         detected_brands = []
         for kw, bname in brand_map.items():

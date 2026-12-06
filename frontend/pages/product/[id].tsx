@@ -111,19 +111,19 @@ export default function ProductDetail() {
   ];
 
   return (
-    <main style={{ maxWidth: 1040, margin: '0 auto', padding: '32px 24px', color: 'var(--text)' }}>
-      <Link href="/search" style={{ color: 'var(--text2)', fontSize: 13, textDecoration: 'none', display: 'inline-block', marginBottom: 20 }}>
+    <main className="page-container" style={{ maxWidth: 1040 }}>
+      <Link href="/search" style={{ color: 'var(--text2)', fontSize: 13, textDecoration: 'none', display: 'inline-block', marginBottom: 16 }}>
         ← Back to Search
       </Link>
 
       {/* Header */}
-      <div style={{ ...cardStyle, marginBottom: 20 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 20, flexWrap: 'wrap' }}>
-          <div style={{ flex: 1 }}>
+      <div style={{ ...cardStyle, padding: '20px', marginBottom: 20 }}>
+        <div className="card-header-row" style={{ marginBottom: 0 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <p style={{ margin: '0 0 4px', fontSize: 12, color: 'var(--text2)', textTransform: 'uppercase', letterSpacing: '0.6px' }}>
               {product.brand} · {product.category}
             </p>
-            <h1 style={{ margin: '0 0 12px', fontSize: 26, fontWeight: 800, color: 'var(--text)' }}>
+            <h1 style={{ margin: '0 0 12px', fontSize: 'clamp(20px, 5vw, 26px)', fontWeight: 800, color: 'var(--text)', lineHeight: 1.25 }}>
               {product.product_name}
             </h1>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -142,11 +142,11 @@ export default function ProductDetail() {
             </div>
           </div>
 
-          <div style={{ textAlign: 'right', minWidth: 200 }}>
+          <div className="card-price-block">
             <div style={{ fontSize: 11, color: 'var(--text2)', marginBottom: 2 }}>
               {storeData ? `Lowest across ${storeData.stores.length} sites (${storeData.best_store})` : 'Listed Price'}
             </div>
-            <div style={{ fontSize: 34, fontWeight: 800, color: '#22c55e', lineHeight: 1.1 }}>
+            <div style={{ fontSize: 30, fontWeight: 800, color: '#22c55e', lineHeight: 1.1 }}>
               ₹{(storeData?.lowest_price ?? product.price)?.toLocaleString('en-IN')}
             </div>
             {product.original_price > product.price && (
@@ -155,7 +155,7 @@ export default function ProductDetail() {
                 {' '}<span style={{ color: '#22c55e', fontWeight: 700 }}>{product.discount?.toFixed(0)}% off</span>
               </div>
             )}
-            <div style={{ marginTop: 14, display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <div style={{ marginTop: 14, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <Link href={`/compare?ids=${product.id}`} className="btn btn-secondary">
                 ⇄ Compare
               </Link>
@@ -245,11 +245,11 @@ export default function ProductDetail() {
       )}
 
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: 6, borderBottom: '1px solid var(--border)', marginBottom: 22, flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--border)', marginBottom: 22, overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
         {tabs.map(t => (
           <button key={t.key} onClick={() => setTab(t.key)} style={{
-            padding: '10px 16px', border: 'none', background: 'none', cursor: 'pointer',
-            fontWeight: tab === t.key ? 700 : 500, fontSize: 13,
+            padding: '10px 14px', border: 'none', background: 'none', cursor: 'pointer',
+            fontWeight: tab === t.key ? 700 : 500, fontSize: 13, whiteSpace: 'nowrap', flexShrink: 0,
             color: tab === t.key ? '#818cf8' : 'var(--text2)',
             borderBottom: tab === t.key ? '2px solid #818cf8' : '2px solid transparent',
           }}>
@@ -274,7 +274,7 @@ export default function ProductDetail() {
               <span className="badge badge-green">LIVE DATA</span>
             </div>
 
-            <div style={{ overflowX: 'auto' }}>
+            <div className="desktop-only" style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
@@ -337,6 +337,59 @@ export default function ProductDetail() {
                 </tbody>
               </table>
             </div>
+
+            <div className="mobile-only">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {storeData.stores.map((s) => {
+                  const isBest = s.badge === 'BEST_DEAL';
+                  return (
+                    <div key={s.store_name} style={{
+                      border: `1px solid ${isBest ? 'rgba(34,197,94,0.35)' : 'var(--border)'}`,
+                      background: isBest ? 'rgba(34,197,94,0.06)' : 'var(--surface2)',
+                      borderRadius: 12, padding: 14,
+                    }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 6 }}>
+                        <div>
+                          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>{s.store_name}</div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                            {s.badge === 'BEST_DEAL' && <span className="badge badge-green">BEST DEAL</span>}
+                            {s.badge === 'OFFICIAL' && <span className="badge badge-blue">OFFICIAL</span>}
+                            {!s.in_stock && <span className="badge badge-red">OUT OF STOCK</span>}
+                          </div>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <div style={{ fontSize: 18, fontWeight: 800, color: isBest ? 'var(--green)' : 'var(--text)' }}>
+                            ₹{s.effective_price.toLocaleString('en-IN')}
+                          </div>
+                          {s.price_diff_from_lowest > 0 && (
+                            <div style={{ fontSize: 11, color: '#f59e0b' }}>
+                              +₹{s.price_diff_from_lowest.toLocaleString('en-IN')} more
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 10, lineHeight: 1.4 }}>
+                        {s.matched_title || product.product_name}
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                        <span style={{ fontSize: 12, color: 'var(--text2)' }}>
+                          ⭐ {s.seller_rating}/5 · {s.delivery_estimate}
+                        </span>
+                        <a
+                          href={s.store_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={isBest ? 'btn btn-primary' : 'btn btn-secondary'}
+                          style={{ padding: '7px 12px', fontSize: 12 }}
+                        >
+                          Open ↗
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           {storeData.external_links && storeData.external_links.length > 0 && (
@@ -368,7 +421,7 @@ export default function ProductDetail() {
 
       {/* Overview tab */}
       {tab === 'overview' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+        <div className="two-col-grid">
           <div style={cardStyle}>
             <h3 style={{ margin: '0 0 14px', fontSize: 13, fontWeight: 700, color: 'var(--text2)', textTransform: 'uppercase', letterSpacing: 1 }}>
               Specifications

@@ -55,14 +55,14 @@ def build_retail_query(raw_query: str, intent_dict: Optional[dict] = None) -> st
     cleaned = re.sub(r"(?:under|below|within|upto)\s+\d[\d,]*", " ", cleaned, flags=re.I)
     tokens = [t for t in re.findall(r"[A-Za-z0-9\+\-\.]+", cleaned) if t.lower() not in _STOP_WORDS]
 
-    # Ensure category & brands from intent are preserved if tokens got too sparse
+    # Ensure brands from intent are preserved; only append category if tokens are empty
     parts: List[str] = []
     for b in (intent_dict.get("brands") or []):
         if b.lower() not in [x.lower() for x in tokens]:
             parts.append(b)
     parts.extend(tokens)
     cat = intent_dict.get("category")
-    if cat and cat.lower() not in [x.lower() for x in parts]:
+    if cat and not parts:
         parts.append(cat)
 
     query = " ".join(parts).strip()
@@ -153,10 +153,20 @@ def _guess_category(name: str, fallback_cat: Optional[str] = None) -> str:
         "5g mobile", "5g phone",
     ]) or ("5g" in primary_nl and ("ram" in primary_nl or "rom" in primary_nl)):
         return "smartphone"
-    if any(w in primary_nl for w in ["washing machine", "water purifier", "induction", "refrigerator", "microwave", "air conditioner", "vacuum"]):
+    if any(w in primary_nl for w in ["washing machine", "water purifier", "induction", "refrigerator", "microwave", "air conditioner", "vacuum", "air fryer"]):
         return "home_appliance"
-    if any(w in primary_nl for w in ["shoe", "sneaker", "running", "footwear"]):
+    if re.search(r"\b(?:jeans|denim|shirt|t-?shirt|tee|trouser|trousers|pants|pant|chino|chinos|jogger|joggers|trackpant|jacket|hoodie|sweatshirt|sweater|cardigan|kurta|kurti|saree|dress|skirt|shorts|blazer|coat|legging|leggings|pullover|overshirt|polo|cargo|apparel|clothing)\b", primary_nl):
+        return "clothing"
+    if any(w in primary_nl for w in ["shoe", "sneaker", "running", "footwear", "sandal", "loafer", "boot", "slipper", "flip flop", "trainer"]):
         return "footwear"
+    if re.search(r"\b(?:dslr|mirrorless|camcorder|action cam|gopro|digital camera)\b", primary_nl):
+        return "camera"
+    if re.search(r"\b(?:playstation|ps5|xbox|nintendo|gaming console|gamepad|joystick)\b", primary_nl):
+        return "gaming"
+    if re.search(r"\b(?:perfume|fragrance|eau de|serum|moisturizer|sunscreen|shampoo|lipstick|face wash|cleanser|skincare)\b", primary_nl):
+        return "beauty"
+    if re.search(r"\b(?:paperback|hardcover|kindle edition|novel|textbook)\b", primary_nl):
+        return "books"
     return fallback_cat or "electronics"
 
 
@@ -340,8 +350,20 @@ def fetch_amazon(query: str, limit: int = 8) -> List[Dict[str, Any]]:
             mrp_el = c.select_one("span.a-price.a-text-price span.a-offscreen")
             mrp_val = _parse_float(mrp_el.get_text(strip=True) if mrp_el else None) or price_val
             discount = round((mrp_val - price_val) / mrp_val * 100, 2) if mrp_val > price_val else 0.0
-            title_el = c.select_one("h2 span") or c.select_one("h2")
-            name = title_el.get_text(strip=True) if title_el else ""
+            title_el = (
+                c.select_one("a h2 span")
+                or c.select_one("a h2")
+                or c.select_one("h2 a span")
+                or c.select_one("h2 span")
+                or c.select_one("h2")
+            )
+            raw_title = title_el.get_text(" ", strip=True) if title_el else ""
+            # Amazon fashion cards often render brand in a separate leading <h2> without an <a>
+            h2_texts = [h.get_text(" ", strip=True) for h in c.select("h2") if h.get_text(strip=True)]
+            brand_name = ""
+            if len(h2_texts) >= 2 and h2_texts[0] != raw_title and len(h2_texts[0]) <= 40:
+                brand_name = h2_texts[0]
+            name = f"{brand_name} {raw_title}".strip() if (brand_name and brand_name.lower() not in raw_title.lower()) else raw_title
             if not name or len(name) < 4:
                 continue
             rating_el = c.select_one("span.a-icon-alt")
@@ -352,7 +374,7 @@ def fetch_amazon(query: str, limit: int = 8) -> List[Dict[str, Any]]:
             items.append({
                 "id": _make_stable_id("amazon", asin),
                 "product_name": name,
-                "brand": name.split()[0],
+                "brand": brand_name or name.split()[0],
                 "category": _guess_category(name),
                 "source": "Amazon.in",
                 "source_url": f"https://www.amazon.in/dp/{asin}",
@@ -443,15 +465,15 @@ def search_all_live_stores(query: str, limit_per_store: int = 6) -> List[Dict[st
     try:
         future_map = {pool.submit(fn, query, limit_per_store): name for name, fn in fetchers}
         try:
-            for fut in as_completed(future_map, timeout=5.5):
+            for fut in as_completed(future_map, timeout=7.0):
                 try:
-                    res = fut.result(timeout=4.5)
+                    res = fut.result(timeout=5.0)
                     if res:
                         all_items.extend(res)
                 except Exception as exc:
                     logger.warning("Live store worker %s error: %s", future_map[fut], exc)
         except FuturesTimeoutError:
-            logger.info("Live store search hit 5.5s budget for '%s' (%d items collected)", query, len(all_items))
+            logger.info("Live store search hit 7.0s budget for '%s' (%d items collected)", query, len(all_items))
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 

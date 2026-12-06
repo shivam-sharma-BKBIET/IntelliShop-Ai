@@ -68,11 +68,7 @@ export default function Home() {
     <div style={{ minHeight: 'calc(100vh - 60px)', background: 'var(--bg)' }}>
 
       {/* Hero */}
-      <section style={{
-        position: 'relative', overflow: 'hidden',
-        padding: '88px 24px 80px',
-        background: 'var(--hero-bg)',
-      }}>
+      <section className="hero-section">
         {/* Background glow */}
         <div style={{
           position: 'absolute', top: -120, left: '50%', transform: 'translateX(-50%)',
@@ -125,20 +121,14 @@ export default function Home() {
           </p>
 
           {/* Hero search */}
-          <div style={{
-            maxWidth: 580, margin: '0 auto 28px',
-            background: 'var(--chip-bg)',
-            border: '1px solid var(--border2)',
-            borderRadius: 14, padding: 6, display: 'flex', gap: 6,
-            boxShadow: '0 8px 48px rgba(0,0,0,0.4)',
-          }}>
+          <div className="hero-search-box">
             <input
               value={query}
               onChange={e => setQuery(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && go()}
               placeholder="Describe what you're looking for…"
               style={{
-                flex: 1, padding: '12px 16px',
+                flex: 1, minWidth: 0, padding: '12px 14px',
                 background: 'transparent', border: 'none', outline: 'none',
                 fontSize: 15, color: 'var(--text)',
               }}
@@ -202,7 +192,7 @@ export default function Home() {
             <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--accent2)', textTransform: 'uppercase', marginBottom: 10 }}>HOW IT WORKS</p>
             <h2 style={{ fontSize: 30, fontWeight: 800, letterSpacing: '-0.5px', color: 'var(--text)' }}>From search to decision in seconds</h2>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 20 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(210px, 100%), 1fr))', gap: 20 }}>
             {STEPS.map((s, i) => (
               <div key={s.n} style={{
                 padding: '24px 22px', borderRadius: 14,
@@ -236,7 +226,7 @@ export default function Home() {
             <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: '1.5px', color: 'var(--accent2)', textTransform: 'uppercase', marginBottom: 10 }}>CAPABILITIES</p>
             <h2 style={{ fontSize: 30, fontWeight: 800, letterSpacing: '-0.5px', color: 'var(--text)' }}>Everything you need to decide confidently</h2>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(290px, 100%), 1fr))', gap: 16 }}>
             {FEATURES.map(f => (
               <div key={f.title} style={{
                 padding: '22px 22px', borderRadius: 14,
@@ -260,14 +250,8 @@ export default function Home() {
       </section>
 
       {/* CTA */}
-      <section style={{ padding: '72px 24px' }}>
-        <div style={{
-          maxWidth: 680, margin: '0 auto', textAlign: 'center',
-          padding: '56px 40px',
-          background: 'linear-gradient(135deg, rgba(99,102,241,0.08), rgba(168,85,247,0.08))',
-          border: '1px solid rgba(99,102,241,0.2)', borderRadius: 20,
-          position: 'relative', overflow: 'hidden',
-        }}>
+      <section style={{ padding: '48px 16px' }}>
+        <div className="cta-banner-card">
           <div style={{
             position: 'absolute', top: -40, right: -40,
             width: 200, height: 200,

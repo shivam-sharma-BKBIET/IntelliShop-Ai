@@ -173,6 +173,15 @@ class TestIntentExtraction:
         assert "16gb" in q.lower()
         assert "70,000" not in q
 
+    def test_clothing_and_zara_intent_and_retail_query(self):
+        result = self.svc.extract_intent("Jeans zara")
+        assert result["category"] == "clothing"
+        assert "Zara" in result["brands"]
+        rq = build_retail_query("Jeans zara", result)
+        assert "jeans" in rq.lower()
+        assert "zara" in rq.lower()
+        assert "clothing" not in rq.lower()
+
 
 # ── Unit: NLU / review analysis ────────────────────────────────────────────────
 
@@ -246,6 +255,37 @@ class TestProductService:
         results = self.svc.search_products(intent, max_results=10)
         for p in results:
             assert p["price"] <= 60000.0 * 1.15
+
+    def test_clothing_category_detection_and_search(self):
+        from app.services.live_store_service import _guess_category
+        assert _guess_category("Zara Men's Wide Leg Jeans in Blue Denim") == "clothing"
+        clothing_fixture = [
+            {
+                "id": "live-zara-jeans-001",
+                "product_name": "Zara Men's Wide Leg Jeans in Blue Denim",
+                "brand": "Zara",
+                "category": "clothing",
+                "source": "Amazon.in",
+                "source_url": "https://www.amazon.in/dp/B0TESTJEANS",
+                "price": 1840.0,
+                "currency": "INR",
+                "original_price": 2499.0,
+                "discount": 26.4,
+                "rating": 4.2,
+                "review_count": 45,
+                "availability": "In Stock",
+                "specifications": {},
+                "seller": {"name": "Amazon.in", "rating": 4.5},
+                "shipping": {"free": True, "estimated_days": "2-4"},
+                "return_policy": {"days": 7, "type": "replacement"},
+                "sustainability": {},
+            }
+        ]
+        with patch("app.services.product_service.search_all_live_stores", return_value=clothing_fixture):
+            intent = IntentSchema(category="clothing", brands=["Zara"], raw_query="Jeans zara")
+            results = self.svc.search_products(intent, max_results=5)
+            assert len(results) >= 1
+            assert any("jeans" in p["product_name"].lower() for p in results)
 
     def test_value_score_bounds(self):
         intent = IntentSchema(budget=80000.0)

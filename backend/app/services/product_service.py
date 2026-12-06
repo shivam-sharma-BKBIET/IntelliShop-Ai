@@ -32,11 +32,18 @@ class ProductService:
         "phones": "smartphone", "phone": "smartphone", "mobile": "smartphone",
         "mobiles": "smartphone", "smartphones": "smartphone", "cellphone": "smartphone",
         "headphone": "headphones", "earphone": "headphones", "earphones": "headphones",
-        "earbuds": "headphones", "earbud": "headphones",
+        "earbuds": "headphones", "earbud": "headphones", "audio": "headphones",
         "tv": "television", "tvs": "television", "televisions": "television",
         "tablet": "tablet", "tablets": "tablet", "ipad": "tablet",
-        "shoes": "footwear", "sneakers": "footwear", "shoe": "footwear",
-        "watch": "smartwatch", "watches": "smartwatch",
+        "shoes": "footwear", "sneakers": "footwear", "shoe": "footwear", "sneaker": "footwear",
+        "watch": "smartwatch", "watches": "smartwatch", "smartwatches": "smartwatch",
+        "apparel": "clothing", "fashion": "clothing", "clothes": "clothing",
+        "garment": "clothing", "garments": "clothing", "menswear": "clothing", "womenswear": "clothing",
+        "jeans": "clothing", "denim": "clothing", "shirt": "clothing", "shirts": "clothing",
+        "t-shirt": "clothing", "tshirt": "clothing", "jacket": "clothing", "jackets": "clothing",
+        "dress": "clothing", "dresses": "clothing", "kurta": "clothing", "hoodie": "clothing",
+        "cameras": "camera", "perfume": "beauty", "perfumes": "beauty", "skincare": "beauty",
+        "book": "books", "appliance": "home_appliance", "appliances": "home_appliance",
     }
 
     def _normalise_category(self, raw: str) -> str:
@@ -266,6 +273,7 @@ class ProductService:
         live_items = search_all_live_stores(retail_q, limit_per_store=8)
 
         # Fallback to DB cache only if live network returns empty
+        from_live = bool(live_items)
         if live_items:
             catalog = self._enrich_and_persist_products(live_items, intent, db=db)
         elif db is not None:
@@ -274,6 +282,18 @@ class ProductService:
             catalog = []
 
         filtered = self._filter_products(intent, catalog)
+        # If live stores returned items for this exact query but strict category matching dropped all of them
+        # (e.g. an unfamiliar category string from the LLM), fall back to keyword/budget relevance on live items.
+        if not filtered and from_live and catalog:
+            relaxed_intent = intent.model_copy(update={"category": None})
+            filtered = self._filter_products(relaxed_intent, catalog)
+            if intent.category:
+                norm_cat = self._normalise_category(intent.category)
+                if norm_cat != "accessories":
+                    filtered = [p for p in filtered if self._normalise_category(p.get("category") or "") != "accessories"]
+                min_floor = self._CATEGORY_MIN_PRICE.get(norm_cat)
+                if min_floor and (not intent.budget or intent.budget >= min_floor):
+                    filtered = [p for p in filtered if float(p.get("price") or 0) >= min_floor or float(p.get("price") or 0) == 0]
         # Supplement with persisted live catalog rows when a narrow live retail query returns few category matches
         if len(filtered) < max_results and db is not None:
             from .. import models
@@ -299,7 +319,7 @@ class ProductService:
         category = self._normalise_category(intent.category) if intent.category else None
         for product in catalog:
             score = 0.0
-            prod_cat = (product.get("category") or "").lower()
+            prod_cat = self._normalise_category(product.get("category") or "")
             prod_name_l = (product.get("product_name") or "").lower()
 
             if category:
@@ -307,6 +327,14 @@ class ProductService:
                     continue
                 if prod_cat == category or (category in prod_name_l and prod_cat in ("electronics", category)):
                     score += 40
+                elif prod_cat == "electronics" and category not in ("laptop", "smartphone", "tablet", "television", "headphones", "smartwatch"):
+                    # Generic fallback category: keep if query tokens or brands match the product
+                    q_toks = [t for t in (intent.raw_query or "").lower().split() if len(t) > 2]
+                    brand_l = (product.get("brand") or "").lower()
+                    if any(tok in prod_name_l or tok in brand_l for tok in q_toks):
+                        score += 18
+                    else:
+                        continue
                 else:
                     continue
                 min_floor = self._CATEGORY_MIN_PRICE.get(category)

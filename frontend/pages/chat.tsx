@@ -155,27 +155,23 @@ export default function ChatPage() {
   };
 
   return (
-    <div style={{
-      display: 'flex', flexDirection: 'column',
-      height: 'calc(100vh - 60px)',
-      background: 'var(--bg)',
-    }}>
+    <div className="chat-shell">
       {/* Header */}
       <div style={{
-        padding: '14px 24px', borderBottom: '1px solid var(--border)',
+        padding: '12px 16px', borderBottom: '1px solid var(--border)',
         background: 'var(--header-bg)', flexShrink: 0,
-        display: 'flex', alignItems: 'center', gap: 14,
+        display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
       }}>
-        <BrandLogo size={38} />
-        <div>
-          <h1 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)', margin: 0, letterSpacing: '-0.2px' }}>
+        <BrandLogo size={34} />
+        <div style={{ minWidth: 0, flex: '1 1 160px' }}>
+          <h1 style={{ fontSize: 15, fontWeight: 700, color: 'var(--text)', margin: 0, letterSpacing: '-0.2px' }}>
             AI Shopping Chat
           </h1>
-          <p style={{ fontSize: 12, color: 'var(--text3)', margin: 0 }}>
-            Multi-turn advisor · IBM watsonx.ai + Live store intelligence · Free for everyone
+          <p style={{ fontSize: 11.5, color: 'var(--text3)', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            Multi-turn advisor · IBM watsonx.ai + Live store intelligence
           </p>
         </div>
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#22c55e', boxShadow: '0 0 6px #22c55e' }} />
             <span style={{ fontSize: 12, color: 'var(--text2)' }}>Online</span>
@@ -197,8 +193,8 @@ export default function ChatPage() {
       </div>
 
       {/* Messages */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '20px 0' }}>
-        <div style={{ maxWidth: 880, margin: '0 auto', padding: '0 20px', display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: '16px 0' }}>
+        <div style={{ maxWidth: 880, margin: '0 auto', padding: '0 14px', display: 'flex', flexDirection: 'column', gap: 16 }}>
 
           {/* Starter prompts — only when fresh */}
           {msgs.length === 1 && (
@@ -236,11 +232,10 @@ export default function ChatPage() {
                   flexDirection: m.role === 'user' ? 'row-reverse' : 'row',
                   alignItems: 'flex-end', gap: 10,
                 }}>
-                  {m.role === 'assistant' && <BrandLogo size={30} />}
+                  {m.role === 'assistant' && <div className="chat-avatar-hide-sm"><BrandLogo size={30} /></div>}
 
-                  <div style={{
-                    maxWidth: m.role === 'user' ? '74%' : '86%',
-                    padding: '12px 16px',
+                  <div className={m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-ai'} style={{
+                    padding: '12px 15px',
                     borderRadius: m.role === 'user' ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
                     background: m.role === 'user'
                       ? 'linear-gradient(135deg, rgba(99,102,241,0.88), rgba(129,140,248,0.88))'
@@ -282,10 +277,10 @@ export default function ChatPage() {
 
                 {/* Interactive Live Product Cards attached by AI Chat */}
                 {m.role === 'assistant' && m.products && m.products.length > 0 && (
-                  <div style={{ marginLeft: 40, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="chat-cards-wrap">
                     <div style={{
                       display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(250px, 100%), 1fr))',
                       gap: 10,
                     }}>
                       {m.products.map((p, idx) => {
@@ -406,7 +401,7 @@ export default function ChatPage() {
 
                 {/* Contextual follow-up chips on latest assistant reply */}
                 {isLatestAssistant && m.followups && m.followups.length > 0 && !loading && (
-                  <div style={{ marginLeft: 40, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  <div className="chat-cards-wrap" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                     {m.followups.map(f => (
                       <button
                         key={f}
@@ -457,19 +452,19 @@ export default function ChatPage() {
 
       {/* Input */}
       <div style={{
-        padding: '12px 20px', borderTop: '1px solid var(--border)',
+        padding: '10px 14px', borderTop: '1px solid var(--border)',
         background: 'var(--header-bg)', flexShrink: 0,
       }}>
-        <div style={{ maxWidth: 880, margin: '0 auto', display: 'flex', gap: 10 }}>
+        <div style={{ maxWidth: 880, margin: '0 auto', display: 'flex', gap: 8 }}>
           <input
             ref={inputRef}
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && !e.shiftKey && send()}
-            placeholder="Ask about laptops, phones, comparisons, budget picks, or store prices…"
+            placeholder="Ask about products, comparisons, prices…"
             disabled={loading}
             style={{
-              flex: 1, padding: '12px 16px',
+              flex: 1, minWidth: 0, padding: '11px 14px',
               background: 'var(--input-bg)',
               border: '1px solid var(--border)',
               borderRadius: 10, fontSize: 14, color: 'var(--text)', outline: 'none',

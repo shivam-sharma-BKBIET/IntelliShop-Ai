@@ -19,6 +19,7 @@ const NAV_ITEMS = [
 function Navbar() {
   const router = useRouter();
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -28,6 +29,10 @@ function Navbar() {
       document.documentElement.setAttribute('data-theme', saved);
     }
   }, []);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [router.pathname]);
 
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -39,102 +44,145 @@ function Navbar() {
   };
 
   return (
-    <nav style={{
-      position: 'sticky', top: 0, zIndex: 200,
-      background: 'var(--nav-bg)',
-      backdropFilter: 'blur(24px)',
-      WebkitBackdropFilter: 'blur(24px)',
-      borderBottom: '1px solid var(--border)',
-      height: 60,
-      display: 'flex', alignItems: 'center',
-      padding: '0 24px',
-      gap: 0,
-    }}>
-      {/* Logo */}
-      <Link href="/" style={{
-        display: 'flex', alignItems: 'center', gap: 10,
-        fontWeight: 800, fontSize: 17, color: 'var(--text)',
-        textDecoration: 'none', marginRight: 32, flexShrink: 0,
-        letterSpacing: '-0.3px',
-      }}>
-        <BrandLogo size={32} />
-        <span>
-          IntelliShop
-          <span style={{
-            marginLeft: 5, fontSize: 11, fontWeight: 800,
-            padding: '2px 7px', borderRadius: 6,
-            background: 'linear-gradient(135deg, #4f46e5, #06b6d4)',
-            color: 'white', verticalAlign: 'middle', letterSpacing: '0.4px',
-          }}>AI</span>
-        </span>
-      </Link>
+    <nav className="navbar-wrap">
+      <div className="navbar-bar">
+        {/* Logo */}
+        <Link href="/" className="navbar-logo">
+          <BrandLogo size={30} />
+          <span>
+            IntelliShop
+            <span style={{
+              marginLeft: 5, fontSize: 11, fontWeight: 800,
+              padding: '2px 7px', borderRadius: 6,
+              background: 'linear-gradient(135deg, #4f46e5, #06b6d4)',
+              color: 'white', verticalAlign: 'middle', letterSpacing: '0.4px',
+            }}>AI</span>
+          </span>
+        </Link>
 
-      {/* Nav links */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 2, flex: 1, overflowX: 'auto' }}>
-        {NAV_ITEMS.map(item => {
-          const active = router.pathname === item.href ||
-            (item.href !== '/' && router.pathname.startsWith(item.href));
-          return (
-            <Link key={item.href} href={item.href} style={{
-              padding: '6px 13px', borderRadius: 8,
-              fontSize: 13, fontWeight: active ? 600 : 500,
-              color: active ? 'var(--accent2)' : 'var(--text2)',
-              background: active ? 'var(--accent-soft)' : 'transparent',
-              textDecoration: 'none',
-              transition: 'all 0.15s',
-              letterSpacing: '-0.1px',
+        {/* Desktop Nav links */}
+        <div className="navbar-links">
+          {NAV_ITEMS.map(item => {
+            const active = router.pathname === item.href ||
+              (item.href !== '/' && router.pathname.startsWith(item.href));
+            return (
+              <Link key={item.href} href={item.href} style={{
+                padding: '6px 12px', borderRadius: 8,
+                fontSize: 13, fontWeight: active ? 600 : 500,
+                color: active ? 'var(--accent2)' : 'var(--text2)',
+                background: active ? 'var(--accent-soft)' : 'transparent',
+                textDecoration: 'none',
+                transition: 'all 0.15s',
+                letterSpacing: '-0.1px',
+                whiteSpace: 'nowrap',
+              }}
+              onMouseEnter={e => {
+                if (!active) {
+                  e.currentTarget.style.color = 'var(--text)';
+                  e.currentTarget.style.background = 'var(--chip-bg)';
+                }
+              }}
+              onMouseLeave={e => {
+                if (!active) {
+                  e.currentTarget.style.color = 'var(--text2)';
+                  e.currentTarget.style.background = 'transparent';
+                }
+              }}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </div>
+
+        {/* Right side */}
+        <div className="navbar-right">
+          <button
+            onClick={toggleTheme}
+            title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: 5,
+              padding: '5px 11px', borderRadius: 20, cursor: 'pointer',
+              fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap',
+              background: 'var(--chip-bg)', color: 'var(--text)',
+              border: '1px solid var(--border2)', transition: 'all 0.15s',
             }}
-            onMouseEnter={e => {
-              if (!active) {
-                e.currentTarget.style.color = 'var(--text)';
-                e.currentTarget.style.background = 'var(--chip-bg)';
-              }
-            }}
-            onMouseLeave={e => {
-              if (!active) {
-                e.currentTarget.style.color = 'var(--text2)';
-                e.currentTarget.style.background = 'transparent';
-              }
-            }}
-            >
-              {item.label}
-            </Link>
-          );
-        })}
+          >
+            {theme === 'dark' ? '☀️ Light' : '🌙 Dark'}
+          </button>
+          <div className="navbar-badges">
+            <span style={{
+              fontSize: 11, fontWeight: 600, letterSpacing: '0.4px',
+              color: 'var(--green)', padding: '4px 10px', borderRadius: 20,
+              border: '1px solid rgba(34,197,94,0.3)',
+              background: 'var(--green-bg)', whiteSpace: 'nowrap',
+            }}>
+              ● Free &amp; Open
+            </span>
+            <span style={{
+              fontSize: 11, fontWeight: 600, letterSpacing: '0.5px',
+              color: 'var(--accent2)', padding: '4px 10px', borderRadius: 20,
+              border: '1px solid rgba(99,102,241,0.3)',
+              background: 'var(--accent-soft)', whiteSpace: 'nowrap',
+            }}>
+              IBM watsonx.ai
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(o => !o)}
+            className="navbar-menu-btn"
+          >
+            {menuOpen ? '✕' : '☰'}
+          </button>
+        </div>
       </div>
 
-      {/* Right side */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <button
-          onClick={toggleTheme}
-          title={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: 6,
-            padding: '5px 12px', borderRadius: 20, cursor: 'pointer',
-            fontSize: 12, fontWeight: 600,
-            background: 'var(--chip-bg)', color: 'var(--text)',
-            border: '1px solid var(--border2)', transition: 'all 0.15s',
-          }}
-        >
-          {theme === 'dark' ? '☀️ Light' : '🌙 Dark'}
-        </button>
-        <span style={{
-          fontSize: 11, fontWeight: 600, letterSpacing: '0.4px',
-          color: 'var(--green)', padding: '4px 10px', borderRadius: 20,
-          border: '1px solid rgba(34,197,94,0.3)',
-          background: 'var(--green-bg)',
-        }}>
-          ● Free &amp; Open
-        </span>
-        <span style={{
-          fontSize: 11, fontWeight: 600, letterSpacing: '0.5px',
-          color: 'var(--accent2)', padding: '4px 10px', borderRadius: 20,
-          border: '1px solid rgba(99,102,241,0.3)',
-          background: 'var(--accent-soft)',
-        }}>
-          IBM watsonx.ai
-        </span>
-      </div>
+      {/* Mobile Drawer */}
+      {menuOpen && (
+        <div className="navbar-mobile-drawer animate-fade">
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
+            {NAV_ITEMS.map(item => {
+              const active = router.pathname === item.href ||
+                (item.href !== '/' && router.pathname.startsWith(item.href));
+              return (
+                <Link key={item.href} href={item.href} onClick={() => setMenuOpen(false)} style={{
+                  display: 'flex', alignItems: 'center', gap: 8,
+                  padding: '10px 12px', borderRadius: 10,
+                  fontSize: 13.5, fontWeight: active ? 700 : 500,
+                  color: active ? 'var(--accent2)' : 'var(--text)',
+                  background: active ? 'var(--accent-soft)' : 'var(--chip-bg)',
+                  border: active ? '1px solid rgba(99,102,241,0.35)' : '1px solid var(--border)',
+                  textDecoration: 'none',
+                }}>
+                  <span>{item.icon}</span>
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{
+              fontSize: 11, fontWeight: 600,
+              color: 'var(--green)', padding: '4px 10px', borderRadius: 20,
+              border: '1px solid rgba(34,197,94,0.3)',
+              background: 'var(--green-bg)',
+            }}>
+              ● Free &amp; Open
+            </span>
+            <span style={{
+              fontSize: 11, fontWeight: 600,
+              color: 'var(--accent2)', padding: '4px 10px', borderRadius: 20,
+              border: '1px solid rgba(99,102,241,0.3)',
+              background: 'var(--accent-soft)',
+            }}>
+              IBM watsonx.ai
+            </span>
+          </div>
+        </div>
+      )}
     </nav>
   );
 }

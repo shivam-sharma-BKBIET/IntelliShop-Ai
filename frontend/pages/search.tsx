@@ -84,10 +84,10 @@ function ProductCard({ rec, onSelect, selected, idx }: {
         }} />
       )}
 
-      <div style={{ padding: '20px 22px' }}>
+      <div style={{ padding: '18px 18px' }}>
         {/* Header row */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
-          <div style={{ flex: 1, marginRight: 16 }}>
+        <div className="card-header-row">
+          <div style={{ flex: 1, minWidth: 0 }}>
             {rec.label && (
               <span style={{
                 display: 'inline-block', marginBottom: 8,
@@ -122,12 +122,12 @@ function ProductCard({ rec, onSelect, selected, idx }: {
           </div>
 
           {/* Price block */}
-          <div style={{ textAlign: 'right', flexShrink: 0 }}>
+          <div className="card-price-block">
             <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text)', letterSpacing: '-0.5px', lineHeight: 1 }}>
               {fp(p.price)}
             </div>
             {p.original_price > p.price && (
-              <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'flex-end' }}>
+              <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 12, color: 'var(--text3)', textDecoration: 'line-through' }}>{fp(p.original_price)}</span>
                 <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--green)', background: 'var(--green-bg)', padding: '1px 6px', borderRadius: 6 }}>
                   {p.discount?.toFixed(0)}% off
@@ -142,7 +142,7 @@ function ProductCard({ rec, onSelect, selected, idx }: {
 
         {/* Buy recommendation banner */}
         <div style={{
-          display: 'flex', alignItems: 'center', gap: 10,
+          display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
           background: buy.bg, border: `1px solid ${buy.border}`,
           borderRadius: 10, padding: '10px 14px', marginBottom: 14,
         }}>
@@ -151,19 +151,19 @@ function ProductCard({ rec, onSelect, selected, idx }: {
             background: `${buy.color}25`, display: 'flex', alignItems: 'center', justifyContent: 'center',
             fontSize: 14, fontWeight: 700, color: buy.color, flexShrink: 0,
           }}>{buy.icon}</span>
-          <div>
+          <div style={{ flex: 1, minWidth: 160 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: buy.color, letterSpacing: '0.3px' }}>
               {buy.label.toUpperCase()}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text2)', marginTop: 1 }}>{rec.buy_reason}</div>
           </div>
-          <div style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 700, color: buy.color }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: buy.color, whiteSpace: 'nowrap' }}>
             {(rec.buy_confidence * 100).toFixed(0)}% confidence
           </div>
         </div>
 
         {/* Score rings */}
-        <div style={{ display: 'flex', justifyContent: 'space-around', marginBottom: 16, padding: '4px 0' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-around', flexWrap: 'wrap', gap: 10, marginBottom: 16, padding: '4px 0' }}>
           <ScoreRing value={rec.preference_match} color="#818cf8" label="Match" />
           <ScoreRing value={rec.value_score} color="#22c55e" label="Value" />
           <ScoreRing value={rec.spec_match} color="#a855f7" label="Specs" />
@@ -216,9 +216,9 @@ function ProductCard({ rec, onSelect, selected, idx }: {
         )}
 
         {/* Actions */}
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button onClick={() => onSelect(p.id)} style={{
-            flex: 1, padding: '9px 12px', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 600,
+            flex: '1 1 110px', padding: '10px 12px', borderRadius: 8, cursor: 'pointer', fontSize: 12.5, fontWeight: 600,
             background: selected ? 'var(--accent-soft)' : 'var(--chip-bg)',
             color: selected ? 'var(--accent2)' : 'var(--text2)',
             border: selected ? '1px solid rgba(99,102,241,0.4)' : '1px solid var(--border)',
@@ -227,9 +227,9 @@ function ProductCard({ rec, onSelect, selected, idx }: {
             {selected ? '✓ Selected' : '⇄ Compare'}
           </button>
           <Link href={`/product/${p.id}`} style={{
-            flex: 1.5, padding: '9px 12px', borderRadius: 8,
+            flex: '2 1 180px', padding: '10px 12px', borderRadius: 8,
             background: 'rgba(99,102,241,0.9)', color: 'white',
-            textDecoration: 'none', fontSize: 12, fontWeight: 600,
+            textDecoration: 'none', fontSize: 12.5, fontWeight: 600,
             textAlign: 'center', transition: 'all 0.15s',
             boxShadow: '0 0 16px rgba(99,102,241,0.3)',
           }}
@@ -459,11 +459,11 @@ export default function SearchPage() {
       <div style={{
         borderBottom: '1px solid var(--border)',
         background: 'var(--hero-bg)',
-        padding: '32px 0 24px',
+        padding: '24px 0 20px',
       }}>
-        <div style={{ maxWidth: 860, margin: '0 auto', padding: '0 24px' }}>
-          <div style={{ marginBottom: 20 }}>
-            <h1 style={{ fontSize: 26, fontWeight: 800, color: 'var(--text)', letterSpacing: '-0.5px', marginBottom: 4 }}>
+        <div className="page-container-narrow" style={{ paddingTop: 0, paddingBottom: 0 }}>
+          <div style={{ marginBottom: 18 }}>
+            <h1 style={{ fontSize: 'clamp(22px, 5vw, 26px)', fontWeight: 800, color: 'var(--text)', letterSpacing: '-0.5px', marginBottom: 4 }}>
               AI Shopping Search
             </h1>
             <p style={{ fontSize: 13, color: 'var(--text2)', fontWeight: 400 }}>
@@ -473,13 +473,13 @@ export default function SearchPage() {
 
           {/* Mode selector */}
           <div style={{
-            display: 'inline-flex', background: 'var(--chip-bg)',
+            display: 'inline-flex', flexWrap: 'wrap', maxWidth: '100%', background: 'var(--chip-bg)',
             border: '1px solid var(--border)', borderRadius: 10, padding: 3,
             marginBottom: 14, gap: 2,
           }}>
             {modes.map(m => (
               <button key={m.key} onClick={() => switchMode(m.key)} style={{
-                padding: '7px 18px', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600,
+                padding: '7px 16px', borderRadius: 8, cursor: 'pointer', fontSize: 13, fontWeight: 600,
                 background: mode === m.key ? 'rgba(99,102,241,0.9)' : 'transparent',
                 color: mode === m.key ? 'white' : 'var(--text2)',
                 border: 'none', transition: 'all 0.15s',
@@ -491,7 +491,7 @@ export default function SearchPage() {
           </div>
 
           {/* Search bar */}
-          <div style={{ display: 'flex', gap: 10 }}>
+          <div className="search-bar-row">
             {mode === 'text' && (
               <div style={{ flex: 1, position: 'relative' }}>
                 <span style={{
@@ -641,18 +641,20 @@ export default function SearchPage() {
                 )}
               </div>
             )}
-            <button onClick={() => runSearch()} disabled={loading} style={{
-              padding: '13px 28px', borderRadius: 10, cursor: loading ? 'default' : 'pointer',
+            <button onClick={() => runSearch()} disabled={loading} className="search-submit-btn" style={{
+              borderRadius: 10, cursor: loading ? 'default' : 'pointer',
               background: loading ? 'rgba(99,102,241,0.4)' : 'rgba(99,102,241,0.9)',
               color: 'white', border: 'none', fontSize: 14, fontWeight: 700,
               boxShadow: loading ? 'none' : '0 0 24px rgba(99,102,241,0.4)',
-              transition: 'all 0.15s', whiteSpace: 'nowrap', alignSelf: 'flex-start',
+              transition: 'all 0.15s', whiteSpace: 'nowrap',
               display: 'flex', alignItems: 'center', gap: 8,
             }}>
               {loading ? (
                 <span style={{ width: 16, height: 16, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: 'white', borderRadius: '50%', animation: 'spin 0.7s linear infinite', display: 'inline-block' }} />
-              ) : '⌕'}
-              {loading ? 'Searching…' : 'Search'}
+              ) : (
+                <span style={{ fontSize: 15, lineHeight: 1 }}>🔍</span>
+              )}
+              <span>{loading ? 'Searching…' : 'Search'}</span>
             </button>
           </div>
 
@@ -694,7 +696,7 @@ export default function SearchPage() {
       </div>
 
       {/* Content */}
-      <div style={{ maxWidth: 860, margin: '0 auto', padding: '24px 24px' }}>
+      <div className="page-container-narrow">
         {/* Error / Helper Banner */}
         {error && (
           <div className="animate-fade" style={{
@@ -785,7 +787,7 @@ export default function SearchPage() {
         {!loading && searched && results.length === 0 && !error && (
           <div className="animate-fade" style={{ textAlign: 'center', padding: '64px 0', color: 'var(--text3)' }}>
             <div style={{ fontSize: 48, marginBottom: 16, opacity: 0.4 }}>⌕</div>
-            <p style={{ fontSize: 16, fontWeight: 600, marginBottom: 8, color: 'rgba(240,240,248,0.5)' }}>No products found</p>
+            <p style={{ fontSize: 16, fontWeight: 600, marginBottom: 8, color: 'var(--text2)' }}>No products found</p>
             <p style={{ fontSize: 13, marginBottom: 20 }}>Try adjusting your search criteria</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, maxWidth: 280, margin: '0 auto' }}>
               {['Increase your budget', 'Broaden specifications', 'Try different keywords'].map(s => (

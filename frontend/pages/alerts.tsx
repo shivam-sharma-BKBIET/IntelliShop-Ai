@@ -55,8 +55,8 @@ export default function AlertsPage() {
     products.find(p => p.id === id)?.price;
 
   return (
-    <main style={{ maxWidth: 820, margin: '0 auto', padding: '32px 24px', color: 'var(--text)' }}>
-      <h1 style={{ fontSize: 28, fontWeight: 800, marginBottom: 8 }}>Price Alerts</h1>
+    <main className="page-container" style={{ maxWidth: 820 }}>
+      <h1 style={{ fontSize: 'clamp(22px, 5vw, 28px)', fontWeight: 800, marginBottom: 8 }}>Price Alerts</h1>
       <p style={{ color: 'var(--text2)', fontSize: 14, marginBottom: 24 }}>
         Set a target price and track drops across listed &amp; cross-store prices.
       </p>
@@ -77,7 +77,7 @@ export default function AlertsPage() {
             value={selectedProduct}
             onChange={e => setSelectedProduct(e.target.value)}
             className="input"
-            style={{ flex: 2, minWidth: 200 }}
+            style={{ flex: '2 1 220px', minWidth: 0, maxWidth: '100%' }}
           >
             <option value="" style={{ background: 'var(--surface)', color: 'var(--text)' }}>— Select a product —</option>
             {products.map(p => (
@@ -92,9 +92,9 @@ export default function AlertsPage() {
             onChange={e => setTargetPrice(e.target.value)}
             placeholder="Target price (₹)"
             className="input"
-            style={{ flex: 1, minWidth: 160 }}
+            style={{ flex: '1 1 140px', minWidth: 0 }}
           />
-          <button onClick={handleCreate} className="btn btn-primary">
+          <button onClick={handleCreate} className="btn btn-primary" style={{ justifyContent: 'center' }}>
             Set Alert
           </button>
         </div>

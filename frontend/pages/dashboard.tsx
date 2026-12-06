@@ -99,10 +99,10 @@ export default function Dashboard() {
     : priceData?.price_trend === 'rising' ? '#f87171' : '#a0a0b8';
 
   return (
-    <main style={{ maxWidth: 1200, margin: '0 auto', padding: '32px 24px', color: 'var(--text)' }}>
+    <main className="page-container">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h1 style={{ fontSize: 28, fontWeight: 800, margin: '0 0 4px', color: 'var(--text)' }}>Shopping Pulse Dashboard</h1>
+          <h1 style={{ fontSize: 'clamp(22px, 5vw, 28px)', fontWeight: 800, margin: '0 0 4px', color: 'var(--text)' }}>Shopping Pulse Dashboard</h1>
           <p style={{ color: 'var(--text2)', fontSize: 14, margin: 0 }}>
             Real-time product intelligence — cross-store deals, 30-day prices, reviews &amp; sustainability
           </p>
@@ -111,7 +111,7 @@ export default function Dashboard() {
 
       {loading && <p style={{ color: 'var(--text2)' }}>Loading trending products…</p>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '280px 1fr', gap: 24 }}>
+      <div className="split-sidebar-grid">
         {/* Sidebar — trending */}
         <div>
           <h2 style={{ fontSize: 12, fontWeight: 700, color: 'var(--text2)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 12 }}>
@@ -179,7 +179,7 @@ export default function Dashboard() {
             {detailLoading && <p style={{ color: 'var(--text2)' }}>Loading intelligence…</p>}
 
             {!detailLoading && (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+              <div className="two-col-grid">
                 {/* Price chart */}
                 {priceData && (
                   <div style={{ ...cardStyle, gridColumn: '1 / -1' }}>

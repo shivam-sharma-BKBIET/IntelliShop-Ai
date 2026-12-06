@@ -96,8 +96,8 @@ export default function ListsPage() {
   const active = lists.find(l => l.id === activeList);
 
   return (
-    <main style={{ maxWidth: 1000, margin: '0 auto', padding: '32px 24px', color: 'var(--text)' }}>
-      <h1 style={{ fontSize: 28, fontWeight: 800, marginBottom: 8 }}>Shopping Lists</h1>
+    <main className="page-container" style={{ maxWidth: 1000 }}>
+      <h1 style={{ fontSize: 'clamp(22px, 5vw, 28px)', fontWeight: 800, marginBottom: 8 }}>Shopping Lists</h1>
       <p style={{ color: 'var(--text2)', fontSize: 14, marginBottom: 24 }}>
         Create and manage your shopping lists. Track what you need and what you have.
       </p>
@@ -108,7 +108,7 @@ export default function ListsPage() {
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '280px 1fr', gap: 24 }}>
+      <div className="split-sidebar-grid">
         {/* List sidebar */}
         <div>
           <div style={{ ...cardStyle, marginBottom: 16 }}>
@@ -168,8 +168,8 @@ export default function ListsPage() {
 
         {/* Active list */}
         {active ? (
-          <div style={{ ...cardStyle, padding: 24 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
+          <div style={{ ...cardStyle, padding: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 10 }}>
               <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>{active.name}</h2>
               <button
                 onClick={() => handleDelete(active.id)}
@@ -224,14 +224,14 @@ export default function ListsPage() {
               ))}
             </div>
 
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <input
                 value={newItem}
                 onChange={e => setNewItem(e.target.value)}
                 onKeyDown={e => e.key === 'Enter' && addItemToList(active)}
                 placeholder="Add an item…"
                 className="input"
-                style={{ flex: 1, padding: '9px 12px', fontSize: 13 }}
+                style={{ flex: '1 1 180px', padding: '9px 12px', fontSize: 13 }}
               />
               <button onClick={() => addItemToList(active)} className="btn btn-primary">
                 Add
@@ -239,7 +239,7 @@ export default function ListsPage() {
             </div>
           </div>
         ) : (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text2)', fontSize: 14, background: 'rgba(22,22,31,0.5)', borderRadius: 14, border: '1.5px dashed var(--border2)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text2)', fontSize: 14, background: 'var(--card-bg)', borderRadius: 14, border: '1.5px dashed var(--border2)' }}>
             <div style={{ textAlign: 'center', padding: 32 }}>
               <div style={{ fontSize: 40, marginBottom: 8 }}>📝</div>
               <p>Select a list or create one to get started.</p>

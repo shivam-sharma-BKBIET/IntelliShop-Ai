@@ -149,8 +149,8 @@ export default function ComparePage() {
   };
 
   return (
-    <main style={{ maxWidth: 1200, margin: '0 auto', padding: '32px 24px', color: 'var(--text)' }}>
-      <h1 style={{ fontSize: 28, fontWeight: 800, marginBottom: 8 }}>Product Comparison</h1>
+    <main className="page-container">
+      <h1 style={{ fontSize: 'clamp(22px, 5vw, 28px)', fontWeight: 800, marginBottom: 8 }}>Product Comparison</h1>
       <p style={{ color: 'var(--text2)', fontSize: 14, marginBottom: 28 }}>
         Select 2 to 5 products for a side-by-side analysis.
       </p>
@@ -172,7 +172,7 @@ export default function ComparePage() {
                 onClick={() => toggleSelect(p.id)}
                 style={{
                   padding: '7px 14px', borderRadius: 8, fontSize: 13, fontWeight: 500,
-                  border: '1px solid', cursor: 'pointer',
+                  border: '1px solid', cursor: 'pointer', textAlign: 'left', maxWidth: '100%',
                   borderColor: isSel ? '#818cf8' : 'var(--border2)',
                   background: isSel ? 'var(--accent-soft)' : 'var(--chip-bg)',
                   color: isSel ? 'var(--accent-text)' : 'var(--text)',
@@ -230,32 +230,32 @@ export default function ComparePage() {
               </div>
             )}
 
-            <table style={{
-              width: '100%', borderCollapse: 'collapse',
-              background: 'var(--card-bg)', border: '1px solid var(--border)',
-              borderRadius: 14, overflow: 'hidden',
-            }}>
-              <thead>
-                <tr style={{ background: 'var(--chip-bg)' }}>
-                  <th style={{ padding: '14px 16px', textAlign: 'left', fontSize: 12, color: 'var(--text2)', fontWeight: 700, width: 160, borderBottom: '1px solid var(--border)' }}>
-                    Attribute
-                  </th>
-                  {compared.map(p => (
-                    <th key={p.id} style={{ padding: '14px 16px', textAlign: 'center', fontSize: 13, fontWeight: 700, borderBottom: '1px solid var(--border)', minWidth: 160, color: 'var(--text)' }}>
-                      <Link href={`/product/${p.id}`} style={{ color: 'var(--accent-text)' }}>{p.product_name}</Link>
-                      <div style={{ fontWeight: 400, color: 'var(--text2)', fontSize: 12 }}>{p.brand} · {p.source || 'Live Store'}</div>
+            <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', borderRadius: 14, border: '1px solid var(--border)' }}>
+              <table style={{
+                width: '100%', borderCollapse: 'collapse',
+                background: 'var(--card-bg)',
+              }}>
+                <thead>
+                  <tr style={{ background: 'var(--chip-bg)' }}>
+                    <th style={{ padding: '12px 14px', textAlign: 'left', fontSize: 12, color: 'var(--text2)', fontWeight: 700, minWidth: 115, borderBottom: '1px solid var(--border)', position: 'sticky', left: 0, background: 'var(--surface)', zIndex: 2 }}>
+                      Attribute
                     </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {COMPARE_KEYS.map((row, ri) => {
-                  const res = analyzeRowWinners(compared, row.key);
-                  return (
-                    <tr key={row.key} style={{ background: ri % 2 === 0 ? 'transparent' : 'var(--surface2)' }}>
-                      <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--text2)', fontWeight: 600, borderBottom: '1px solid var(--border)' }}>
-                        {row.label}
-                      </td>
+                    {compared.map(p => (
+                      <th key={p.id} style={{ padding: '12px 14px', textAlign: 'center', fontSize: 13, fontWeight: 700, borderBottom: '1px solid var(--border)', minWidth: 150, color: 'var(--text)' }}>
+                        <Link href={`/product/${p.id}`} style={{ color: 'var(--accent-text)' }}>{p.product_name}</Link>
+                        <div style={{ fontWeight: 400, color: 'var(--text2)', fontSize: 12 }}>{p.brand} · {p.source || 'Live Store'}</div>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {COMPARE_KEYS.map((row, ri) => {
+                    const res = analyzeRowWinners(compared, row.key);
+                    return (
+                      <tr key={row.key} style={{ background: ri % 2 === 0 ? 'transparent' : 'var(--surface2)' }}>
+                        <td style={{ padding: '12px 14px', fontSize: 13, color: 'var(--text2)', fontWeight: 600, borderBottom: '1px solid var(--border)', position: 'sticky', left: 0, background: ri % 2 === 0 ? 'var(--surface)' : 'var(--surface2)', zIndex: 1 }}>
+                          {row.label}
+                        </td>
                       {compared.map((p, ci) => {
                         const val = (p as Record<string, unknown>)[row.key];
                         const isBest = res.status === 'winner' && res.winners.includes(ci) && val != null;
@@ -343,6 +343,7 @@ export default function ComparePage() {
                 </tr>
               </tbody>
             </table>
+            </div>
 
             <p style={{ fontSize: 11, color: 'var(--text2)', marginTop: 10, fontStyle: 'italic' }}>
               ★ Best = Strict winner in row · = Tie = Equal score across compared products
