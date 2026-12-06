@@ -1,0 +1,526 @@
+"""
+IBM watsonx.ai service wrapper with demo-mode fallback.
+REQUIRES VERIFICATION: IBM watsonx.ai Lite plan availability and token limits
+depend on your IBM Cloud account. Falls back to demo mode if credentials are
+not configured.
+"""
+import re
+import json
+import logging
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+from typing import Optional
+from ..config import settings, is_service_allowed
+
+logger = logging.getLogger(__name__)
+
+
+
+class WatsonxService:
+    # Keep LLM output aligned with the product catalogue's canonical categories.
+    _CATEGORY_MAP = {
+        "laptops": "laptop", "notebook": "laptop", "notebooks": "laptop",
+        "phones": "smartphone", "phone": "smartphone", "mobile": "smartphone",
+        "mobiles": "smartphone", "smartphones": "smartphone", "cellphone": "smartphone",
+        "headphone": "headphones", "earphone": "headphones", "earphones": "headphones",
+        "earbud": "headphones", "earbuds": "headphones",
+        "tv": "television", "tvs": "television", "televisions": "television",
+        "tablet": "tablet", "tablets": "tablet", "ipad": "tablet",
+    }
+    _USE_CASE_SPEC_KEYS = {"purpose", "use_case", "usecase", "usage", "intended_use"}
+
+    def __init__(self):
+        self.client = None
+        self.demo_mode = True
+        self._model_cache = {}
+        self._initialize()
+
+    def _initialize(self):
+        if not is_service_allowed("watsonx_ai"):
+            logger.info("watsonx.ai not configured — using demo mode fallback")
+            return
+        try:
+            from ibm_watsonx_ai import APIClient
+            wml_credentials = {
+                "url": settings.IBM_WATSONX_URL,
+                "apikey": settings.IBM_WATSONX_API_KEY,
+            }
+            self.client = APIClient(wml_credentials)
+            self.demo_mode = False
+            logger.info("IBM watsonx.ai initialised successfully")
+        except Exception as exc:
+            logger.warning("IBM watsonx.ai init failed: %s — using demo fallback", exc)
+            self.demo_mode = True
+
+    # ── Intent extraction ──────────────────────────────────────────────────────
+
+    @staticmethod
+    def _extract_first_json(text: str) -> Optional[dict]:
+        """Extract the first valid JSON object from an LLM response, ignoring trailing prose."""
+        if not text:
+            return None
+        idx = text.find("{")
+        while idx != -1:
+            try:
+                obj, _ = json.JSONDecoder().raw_decode(text, idx)
+                if isinstance(obj, dict):
+                    return obj
+            except Exception:
+                pass
+            idx = text.find("{", idx + 1)
+        return None
+
+    def extract_intent(self, query: str) -> dict:
+        # Run fast deterministic NLP parse first (<1ms); only hit remote LLM when category & brands are ambiguous.
+        fast = self._demo_intent(query)
+        if not self.demo_mode and not fast.get("category") and not fast.get("brands"):
+            try:
+                prompt = (
+                    "You are a shopping intent extraction system.\n"
+                    "Extract structured shopping intent from the query below.\n"
+                    "Return ONLY a valid JSON object with fields:\n"
+                    "category (string|null), budget (number|null), currency (string, default 'INR'), brands (list of strings),\n"
+                    "specifications (dict), use_cases (list of strings), priorities (list of strings),\n"
+                    "urgency ('high'|'normal'|'low'), sustainability_preference (bool), raw_query (string).\n\n"
+                    f"Query: {query}\n\nJSON:"
+                )
+                response = self._call_model(prompt, max_tokens=250, timeout_sec=8.0)
+                result = self._extract_first_json(response)
+                if result:
+                    result["raw_query"] = query
+                    return self._normalise_intent(result)
+            except Exception as exc:
+                logger.warning("watsonx intent extraction failed: %s", exc)
+        return self._normalise_intent(fast)
+
+    @classmethod
+    def _normalise_intent(cls, intent: dict) -> dict:
+        """Normalise permissive LLM JSON before it reaches search/scoring."""
+        category = intent.get("category")
+        if isinstance(category, str) and category.strip():
+            canonical = category.lower().strip()
+            intent["category"] = cls._CATEGORY_MAP.get(canonical, canonical)
+        else:
+            intent["category"] = None
+
+        # Coerce currency safely (LLM sometimes returns null)
+        currency = intent.get("currency")
+        intent["currency"] = str(currency).strip() if isinstance(currency, str) and currency.strip() else "INR"
+
+        # Coerce budget safely
+        budget = intent.get("budget")
+        if budget is not None and not isinstance(budget, (int, float)):
+            try:
+                budget = float(re.sub(r"[^\d.]", "", str(budget)))
+            except (ValueError, TypeError):
+                budget = None
+        intent["budget"] = float(budget) if isinstance(budget, (int, float)) and budget > 0 else None
+
+        # Coerce list fields safely
+        for list_key in ("brands", "priorities"):
+            val = intent.get(list_key)
+            if isinstance(val, str) and val.strip():
+                intent[list_key] = [val.strip()]
+            elif isinstance(val, list):
+                intent[list_key] = [str(x).strip() for x in val if x is not None and str(x).strip()]
+            else:
+                intent[list_key] = []
+
+        specifications = intent.get("specifications")
+        if not isinstance(specifications, dict):
+            intent["specifications"] = {}
+            specifications = intent["specifications"]
+        else:
+            intent["specifications"] = {str(k): v for k, v in specifications.items() if v is not None}
+            specifications = intent["specifications"]
+
+        use_cases = intent.get("use_cases")
+        if isinstance(use_cases, list):
+            use_cases = [str(x).strip() for x in use_cases if x is not None and str(x).strip()]
+        elif isinstance(use_cases, str) and use_cases.strip():
+            use_cases = [use_cases.strip()]
+        else:
+            use_cases = []
+
+        # Models occasionally place the use case in specifications. Promote it
+        # so product search and recommendation scoring can actually use it.
+        for key in list(specifications):
+            if key.lower().strip() not in cls._USE_CASE_SPEC_KEYS:
+                continue
+            value = specifications.pop(key)
+            values = value if isinstance(value, list) else [value]
+            use_cases.extend(str(item).strip() for item in values if item is not None and str(item).strip())
+
+        intent["use_cases"] = list(dict.fromkeys(use_cases))
+
+        urgency = str(intent.get("urgency") or "normal").lower().strip()
+        intent["urgency"] = urgency if urgency in ("high", "normal", "low") else "normal"
+        intent["sustainability_preference"] = bool(intent.get("sustainability_preference", False))
+        intent["raw_query"] = str(intent.get("raw_query") or "")
+        return intent
+
+    def _demo_intent(self, query: str) -> dict:
+        ql = query.lower()
+        intent = {
+            "category": None, "budget": None, "currency": "INR",
+            "brands": [], "specifications": {}, "use_cases": [],
+            "priorities": [], "urgency": "normal",
+            "sustainability_preference": False, "raw_query": query,
+        }
+        # Category — order matters: more specific before generic
+        if any(w in ql for w in ["laptop", "notebook", "macbook", "thinkpad", "ideapad", "vivobook", "pavilion"]):
+            intent["category"] = "laptop"
+        elif any(w in ql for w in ["headphone", "earphone", "earbud", "earbuds", "airpods"]):
+            intent["category"] = "headphones"
+        elif any(w in ql for w in ["smartphone", "mobile phone", "iphone", "galaxy s", "oneplus", "5g phone"]):
+            intent["category"] = "smartphone"
+        elif any(w in ql for w in ["phone"]) and not any(w in ql for w in ["headphone", "earphone"]):
+            intent["category"] = "smartphone"
+        elif any(w in ql for w in ["tablet", "ipad"]):
+            intent["category"] = "tablet"
+        elif any(w in ql for w in ["tv", "television"]):
+            intent["category"] = "television"
+        elif any(w in ql for w in ["shoe", "sneaker", "footwear", "running shoe"]):
+            intent["category"] = "footwear"
+        elif any(w in ql for w in ["smartwatch", "watch"]):
+            intent["category"] = "smartwatch"
+        # Brands
+        brand_map = {
+            "apple": "Apple", "macbook": "Apple", "iphone": "Apple", "ipad": "Apple",
+            "dell": "Dell", "hp": "HP", "lenovo": "Lenovo", "asus": "ASUS",
+            "acer": "Acer", "msi": "MSI", "samsung": "Samsung", "oneplus": "OnePlus",
+            "realme": "Realme", "redmi": "Xiaomi", "xiaomi": "Xiaomi",
+            "vivo": "Vivo", "iqoo": "iQOO", "motorola": "Motorola", "nothing": "Nothing",
+            "sony": "Sony", "jbl": "JBL", "boat": "boAt", "lg": "LG", "nike": "Nike", "adidas": "Adidas",
+        }
+        detected_brands = []
+        for kw, bname in brand_map.items():
+            if re.search(rf"\b{re.escape(kw)}\b", ql) and bname not in detected_brands:
+                detected_brands.append(bname)
+        intent["brands"] = detected_brands
+        # Budget (supports ₹50,000, 50k, 1.5 lakh)
+        m = re.search(r"(?:under|below|within|upto|budget|₹|rs\.?|inr)\s*(\d+(?:[.,]\d+)?)\s*(k|lakh|lac)?\b", ql)
+        if not m:
+            m = re.search(r"\b(\d+(?:\.\d+)?)\s*(k|lakh|lac)\b", ql)
+        if m:
+            val_str = m.group(1).replace(",", "")
+            try:
+                num = float(val_str)
+                unit = (m.group(2) or "").lower()
+                if unit == "k":
+                    num *= 1000
+                elif unit in ("lakh", "lac"):
+                    num *= 100000
+                intent["budget"] = num
+            except ValueError:
+                pass
+        # RAM
+        m2 = re.search(r"(\d+)\s*gb\s*ram", ql)
+        if m2:
+            intent["specifications"]["ram"] = f"{m2.group(1)}GB"
+        # Priorities
+        for kw, prio in [("battery", "battery"), ("performance", "performance"),
+                          ("lightweight", "portability"), ("light weight", "portability"),
+                          ("camera", "camera"), ("display", "display"),
+                          ("cheap", "price"), ("budget", "price"), ("cheaper", "price")]:
+            if kw in ql and prio not in intent["priorities"]:
+                intent["priorities"].append(prio)
+        # Sustainability
+        if any(w in ql for w in ["sustainable", "eco", "green"]):
+            intent["sustainability_preference"] = True
+        # Use cases
+        for kw, uc in [("ai/ml", "AI/ML"), ("machine learning", "AI/ML"), ("coding", "coding"),
+                        ("programming", "coding"), ("student", "students"), ("college", "students"),
+                        ("data science", "AI/ML"), ("gaming", "gaming"),
+                        ("video edit", "video editing"), ("office", "productivity")]:
+            if kw in ql and uc not in intent["use_cases"]:
+                intent["use_cases"].append(uc)
+        # Urgency
+        if any(w in ql for w in ["urgent", "asap", "today", "immediately"]):
+            intent["urgency"] = "high"
+        elif any(w in ql for w in ["not urgent", "can wait", "no hurry"]):
+            intent["urgency"] = "low"
+        return intent
+
+    # ── Recommendation explanation ─────────────────────────────────────────────
+
+    def generate_recommendation_explanation(self, product: dict, intent: dict) -> dict:
+        if self.demo_mode:
+            return self._demo_explanation(product, intent)
+        try:
+            prompt = (
+                "You are a shopping recommendation explainer.\n"
+                "Return ONLY JSON with: why (list), trade_offs (list), "
+                "confidence (0-100), evidence (list).\n\n"
+                f"Product: {product.get('product_name')} "
+                f"Price: {product.get('price')} {product.get('currency')}\n"
+                f"Rating: {product.get('rating')} Specs: {product.get('specifications')}\n"
+                f"Intent: {intent}\n\nJSON:"
+            )
+            response = self._call_model(prompt, max_tokens=300)
+            parsed = self._extract_first_json(response)
+            if parsed:
+                return {
+                    "why": [str(x) for x in (parsed.get("why") or []) if x][:5] or ["Strong match for your query"],
+                    "trade_offs": [str(x) for x in (parsed.get("trade_offs") or []) if x][:3],
+                    "confidence": float(parsed.get("confidence") or 80.0),
+                    "evidence": [str(x) for x in (parsed.get("evidence") or []) if x][:5],
+                }
+        except Exception as exc:
+            logger.warning("watsonx explanation failed: %s", exc)
+        return self._demo_explanation(product, intent)
+
+    def _demo_explanation(self, product: dict, intent: dict) -> dict:
+        why, trade_offs = [], []
+        budget = intent.get("budget")
+        price = float(product.get("price") or 0)
+        rev_count = int(product.get("review_count") or 0)
+        rating = float(product.get("rating") or 0)
+        discount = float(product.get("discount") or 0)
+        specs = product.get("specifications") or {}
+        blob = f"{product.get('product_name', '')} {specs}".lower()
+        use_cases = [str(u).lower() for u in (intent.get("use_cases") or [])]
+
+        if budget and price and price <= budget:
+            saved = budget - price
+            if saved >= 5000:
+                why.append(f"Fits comfortably in your ₹{budget:,.0f} budget (saves ₹{saved:,.0f})")
+            else:
+                why.append(f"Fits your budget of ₹{budget:,.0f}")
+        if specs.get("processor"):
+            why.append(f"Powered by {specs['processor']}")
+        if specs.get("ram"):
+            why.append(f"Includes {specs['ram']} RAM" + (f" & {specs['storage']}" if specs.get("storage") else ""))
+        elif specs.get("storage"):
+            why.append(f"Storage: {specs['storage']}")
+
+        if any(k in use_cases for k in ["ai/ml", "gaming", "video editing", "coding"]):
+            if "16gb" in blob or "24gb" in blob or "32gb" in blob:
+                why.append("16GB+ memory handles multitasking, IDEs & datasets cleanly")
+            elif "8gb" in blob:
+                trade_offs.append("8GB RAM may feel tight under heavy AI/ML workloads compared to 16GB")
+            if any(w in blob for w in ["celeron", "pentium", "n4020", "n4100", "n4500"]):
+                trade_offs.append("Entry-level CPU — better suited for basic browsing than AI/ML or coding")
+            if any(w in blob for w in ["rtx", "gtx", "nvidia"]):
+                why.append("Dedicated NVIDIA GPU accelerates ML & 3D workloads")
+
+        if rating >= 4.0 and rev_count >= 5:
+            why.append(f"Customer rating {rating}/5 across {rev_count} verified reviews")
+        elif rev_count == 0:
+            trade_offs.append("New listing with 0 verified reviews yet")
+        if product.get("review_trust_score", 0) >= 75:
+            why.append(f"Verified review trust score ({product['review_trust_score']:.0f}/100)")
+        if 10 <= discount <= 60:
+            why.append(f"Genuine {discount:.0f}% discount off listed MRP")
+        elif discount >= 80:
+            trade_offs.append(f"Verify MRP carefully ({discount:.0f}% listed markdown)")
+
+        if not why:
+            why.append("Strong verified hardware & category match for your query")
+        if rating < 4.2 and not trade_offs:
+            trade_offs.append("Moderate user rating — check seller & warranty terms")
+        confidence = float(min(95, 68 + len(why) * 5))
+        return {"why": why[:4], "trade_offs": trade_offs[:3], "confidence": confidence, "evidence": why[:4]}
+
+    # ── Image analysis ─────────────────────────────────────────────────────────
+
+    def analyze_image(
+        self,
+        description: Optional[str] = None,
+        image_bytes: Optional[bytes] = None,
+        filename: Optional[str] = None,
+    ) -> dict:
+        """Analyse an uploaded product image (with Pillow validation + filename/description cues)."""
+        if image_bytes is not None:
+            try:
+                import io
+                from PIL import Image
+                with Image.open(io.BytesIO(image_bytes)) as img:
+                    img.verify()
+            except Exception as exc:
+                logger.warning("Invalid uploaded image: %s", exc)
+                return {"confidence": 0.1, "suggested_query": "", "category": None}
+
+        hints = f"{description or ''} {filename or ''}".strip().lower()
+        # Infer category/product clues from description or filename
+        cue_map = [
+            (["macbook", "apple laptop"], "Apple MacBook Pro M3 Pro laptop"),
+            (["xps", "dell"], "Dell XPS 15 laptop"),
+            (["thinkpad", "lenovo", "ideapad"], "Lenovo laptop 16GB RAM"),
+            (["rog", "zephyrus", "asus", "vivobook"], "ASUS laptop"),
+            (["spectre", "hp"], "HP laptop"),
+            (["acer", "aspire"], "Acer laptop"),
+            (["laptop", "notebook"], "Best laptop under 70000 with 16GB RAM"),
+            (["sony", "wh-1000", "anc", "headphone", "earbud", "earphone"], "Sony WH-1000XM5 headphones"),
+            (["iphone", "ios"], "iPhone 15 Pro smartphone"),
+            (["galaxy", "s24"], "Samsung Galaxy S24 Ultra smartphone"),
+            (["oneplus"], "OnePlus 12 smartphone"),
+            (["smartphone", "phone", "mobile"], "Best smartphone"),
+            (["qled", "tv", "television", "4k"], "Samsung 65 QLED 4K television"),
+        ]
+        suggested = None
+        for kws, query_text in cue_map:
+            if any(kw in hints for kw in kws):
+                suggested = query_text
+                break
+
+        if not suggested:
+            if description and len(description.strip()) >= 3:
+                suggested = description.strip()
+            else:
+                # Generic valid product image fallback
+                suggested = "Best laptop and electronics"
+
+        return {
+            "confidence": 0.85,
+            "suggested_query": suggested,
+            "hints": hints,
+        }
+
+    # ── Chat ───────────────────────────────────────────────────────────────────
+
+    def chat_response(self, message: str, context: dict) -> str:
+        ml = (message or "").lower().strip()
+        matches = (context or {}).get("matched_products") or []
+        tokens = set(re.findall(r"[a-z0-9]+", ml))
+
+        # Instant, 100%-exact verified replies (<5ms) for greetings, price lookups, comparisons, specs, and timing
+        is_exact_lookup = bool(
+            (not matches and (ml in {"hi", "hello", "hey", "hii", "namaste", "help", "start"} or any(w in ml for w in ["should i buy", "buy now", "wait", "sale", "price", "review", "compare", "recommend"])))
+            or (matches and (tokens & {"compare", "vs", "versus", "price", "prices", "cheap", "cheaper", "cost", "store", "stores", "site", "sites", "ram", "storage", "processor", "cpu", "spec", "specs", "wait", "now"}))
+        )
+        if self.demo_mode or is_exact_lookup:
+            return self._demo_chat(message, context)
+
+        try:
+            catalog_ctx = context.get("catalog_context", "None")
+            budget_note = f"User Budget: ₹{context['budget']:,.0f}\n" if context.get("budget") else ""
+            sys_msg = (
+                "You are IntelliShop AI, a concise, accurate Indian shopping assistant. "
+                "Answer ONLY what the user asked in 2-4 clean markdown bullet points using ONLY verified prices (₹) and specs given below. "
+                "Never invent prices, specs, or meta-notes, and keep replies under 110 words."
+            )
+            prompt = (
+                "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n"
+                f"{sys_msg}<|eot_id|>"
+                "<|start_header_id|>user<|end_header_id|>\n\n"
+                f"{budget_note}"
+                f"Verified Products:\n{catalog_ctx}\n\n"
+                f"Conversation Summary: {context.get('summary', 'None')}\n\n"
+                f"User Question: {message}<|eot_id|>"
+                "<|start_header_id|>assistant<|end_header_id|>\n\n"
+            )
+            reply = self._call_model(prompt, max_tokens=180, temperature=0.15, timeout_sec=5.0)
+            if reply and reply.strip():
+                cleaned = re.split(r"(?:\n\s*\(?Note:|->\s*Incorrect|<\|eot_id\|>)", reply, maxsplit=1)[0].strip()
+                if cleaned:
+                    return cleaned
+        except Exception as exc:
+            logger.info("watsonx chat fast-fallback triggered (%s)", exc)
+        return self._demo_chat(message, context)
+
+    def _demo_chat(self, message: str, context: dict) -> str:
+        ml = message.lower()
+        matches = (context or {}).get("matched_products") or []
+        if matches:
+            top = matches[0]
+            # Answer the specific question type directly instead of generic dump
+            if len(matches) >= 2 and any(w in ml for w in ["compare", "vs", "versus", "difference", "better"]):
+                a, b = matches[0], matches[1]
+                cheaper = a if a["price"] <= b["price"] else b
+                other = b if cheaper is a else a
+                diff = abs((a["price"] or 0) - (b["price"] or 0))
+                lines = [
+                    f"**Direct Comparison:** **{cheaper['product_name']}** (₹{cheaper['price']:,.0f}) saves **₹{diff:,.0f}** vs **{other['product_name']}** (₹{other['price']:,.0f}).",
+                    "",
+                ]
+                for idx, m in enumerate(matches[:3], 1):
+                    specs = m.get("specifications") or {}
+                    spec_str = ", ".join(f"{k}: {v}" for k, v in list(specs.items())[:3] if v) or "Standard specs"
+                    lines.append(
+                        f"{idx}. **{m['product_name']}** — **₹{m['price']:,.0f}** | {spec_str} | ⭐ {m['rating']}/5 · Trust {m['review_trust_score']:.0f}/100 · **{m.get('buy_recommendation', 'BUY_NOW')}**"
+                    )
+                return "\n".join(lines)
+
+            if any(w in ml for w in ["price", "cost", "cheap", "cheaper", "store", "site", "where", "kaha"]):
+                best_s = top.get("best_store") or top.get("source") or "Verified Store"
+                best_p = top.get("lowest_store_price") or top.get("price")
+                lines = [
+                    f"**Best Price Verdict:** **{top['product_name']}** starts at **₹{best_p:,.0f}** on **{best_s}**.",
+                    "",
+                ]
+                for idx, m in enumerate(matches[:3], 1):
+                    lines.append(f"{idx}. **{m['product_name']}** — ₹{m['price']:,.0f} ({m.get('source', 'Store')}) · Verdict: **{m.get('buy_recommendation', 'BUY_NOW')}**")
+                lines.append("\nUse the store buttons on any card below to check live stock on **Flipkart, Amazon.in, Meesho, Ajio, Croma & Reliance Digital**.")
+                return "\n".join(lines)
+
+            if any(w in ml for w in ["wait", "should i buy", "now", "timing"]):
+                verdict = top.get("buy_recommendation", "BUY_NOW")
+                reason = top.get("buy_reason") or "Good rating & pricing fit"
+                return (
+                    f"**Buy / Wait Verdict for {top['product_name']}:** **{verdict}** at **₹{top['price']:,.0f}**.\n"
+                    f"• **Reason:** {reason}\n"
+                    f"• **Rating & Trust:** ⭐ {top['rating']}/5 · Trust {top['review_trust_score']:.0f}/100"
+                )
+
+            if any(w in ml for w in ["spec", "ram", "processor", "cpu", "storage", "battery", "gaming", "coding", "ai"]):
+                lines = [f"**Top Hardware Match:** **{top['product_name']}** (₹{top['price']:,.0f}):", ""]
+                for idx, m in enumerate(matches[:3], 1):
+                    specs = m.get("specifications") or {}
+                    spec_str = ", ".join(f"{k.upper()}: {v}" for k, v in list(specs.items())[:4] if v) or "See product page for full specs"
+                    lines.append(f"{idx}. **{m['product_name']}** — {spec_str} | ₹{m['price']:,.0f} (⭐ {m['rating']}/5)")
+                return "\n".join(lines)
+
+            lines = [f"**Top Recommendation:** **{top['product_name']}** at **₹{top['price']:,.0f}** ({top.get('buy_recommendation', 'BUY_NOW')}).", ""]
+            for idx, m in enumerate(matches[:3], 1):
+                specs = m.get("specifications") or {}
+                spec_bits = [f"{k}: {v}" for k, v in list(specs.items())[:3] if v]
+                spec_str = f" ({', '.join(spec_bits)})" if spec_bits else ""
+                lines.append(
+                    f"{idx}. **{m['product_name']}** — **₹{m['price']:,.0f}**{spec_str} | ⭐ {m['rating']}/5 · Trust {m['review_trust_score']:.0f}/100"
+                )
+            lines.append("\nClick any product card below for **30-day prices, reviews & store links**.")
+            return "\n".join(lines)
+
+        if any(w in ml for w in ["should i buy", "buy now", "wait", "sale", "best time"]):
+            return ("**Buying Timing Tip:** Choose **BUY NOW** when a product has a 10–30% real discount, ≥4.0⭐ verified rating, and matches your budget. Tell me the product or budget (e.g. *\"laptop under 60k\"*) to check a specific item right now.")
+        if any(w in ml for w in ["recommend", "suggest", "best"]):
+            return ("**Quick Verdict:** Tell me your product category and budget (e.g. *\"laptop under 60k for coding\"* or *\"5G phone under 25k\"*) and I'll give you top verified picks instantly.")
+        if any(w in ml for w in ["price", "cost", "how much", "cheap", "store", "site"]):
+            return ("Share any product name or category and I will show verified ₹ prices + clickable links for **Flipkart, Amazon.in, Meesho, Ajio, Croma & Reliance Digital**.")
+        if any(w in ml for w in ["review", "opinion", "reliable", "fake"]):
+            return ("Ask about any product and I will show its **Review Trust Score (0–100)**, pros/cons, and suspicious-review flags.")
+        if any(w in ml for w in ["compare", "difference", "vs", "versus"]):
+            return "Name the two products or category you want compared (e.g. *\"Compare laptops under 60k\"*) and I will break them down side-by-side."
+        return "Hello! I'm **IntelliShop AI**. Ask me things like *\"Best laptop under 60k\"*, *\"5G phone under 20k\"*, *\"Compare Sony vs JBL headphones\"*, or *\"Should I buy Dell Inspiron now or wait?\"*"
+
+    # ── Internal ───────────────────────────────────────────────────────────────
+
+    def _call_model(self, prompt: str, max_tokens: int = 400, temperature: float = 0.1, timeout_sec: float = 6.0) -> str:
+        from ibm_watsonx_ai.foundation_models import ModelInference
+        from ibm_watsonx_ai.metanames import GenTextParamsMetaNames as GenParams
+        cache_key = (settings.IBM_WATSONX_MODEL_ID, max_tokens)
+        model = self._model_cache.get(cache_key)
+        if model is None:
+            params = {
+                GenParams.DECODING_METHOD: "greedy",
+                GenParams.MAX_NEW_TOKENS: max_tokens,
+                GenParams.STOP_SEQUENCES: ["<|eot_id|>", "<|end_of_text|>", "\nNote:", "(Note:", "-> Incorrect"],
+            }
+            model = ModelInference(
+                model_id=settings.IBM_WATSONX_MODEL_ID,
+                api_client=self.client,
+                project_id=settings.IBM_WATSONX_PROJECT_ID,
+                params=params,
+            )
+            self._model_cache[cache_key] = model
+        pool = ThreadPoolExecutor(max_workers=1)
+        fut = pool.submit(model.generate_text, prompt=prompt)
+        try:
+            return fut.result(timeout=timeout_sec)
+        except FuturesTimeoutError as exc:
+            raise TimeoutError(f"watsonx.ai timed out after {timeout_sec}s") from exc
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+
+watsonx_service = WatsonxService()

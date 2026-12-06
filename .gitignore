@@ -1,0 +1,43 @@
+# ── Secrets & Environment Variables (NEVER push API keys) ──
+.env
+.env.local
+.env.*.local
+!.env.example
+!.env.local.example
+
+# ── Node.js & Next.js Build Artifacts ──
+node_modules/
+frontend/node_modules/
+.next/
+frontend/.next/
+out/
+*.tsbuildinfo
+frontend/dev_error.txt
+frontend/dev_output.txt
+npm-debug.log*
+
+# ── Python & Pytest ──
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# ── Local Database & Uploaded User Files ──
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+backend/uploads/
+uploads/
+
+# ── Logs, OS & Editor Junk ──
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

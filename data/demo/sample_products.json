@@ -1,0 +1,34 @@
+{
+  "products": [
+    {
+      "id": "prod-001",
+      "product_name": "Dell XPS 15 9520",
+      "brand": "Dell",
+      "category": "laptop",
+      "source": "Demo Data",
+      "source_url": "https://www.dell.com/en-in",
+      "price": 149990,
+      "currency": "INR",
+      "original_price": 169990,
+      "discount": 11.76,
+      "rating": 4.4,
+      "review_count": 892,
+      "availability": "In Stock",
+      "specifications": {
+        "ram": "16GB DDR5",
+        "processor": "Intel Core i7-12700H",
+        "display": "15.6-inch OLED 3.5K",
+        "storage": "512GB NVMe SSD",
+        "battery": "86WHr (12+ hrs)",
+        "weight": "1.86 kg",
+        "gpu": "NVIDIA RTX 3050"
+      },
+      "review_trust_score": 88.5,
+      "value_score": 78.2,
+      "trend_score": 72.0,
+      "data_confidence": 91.0,
+      "note": "Demo data — for demonstration purposes only"
+    }
+  ],
+  "_disclaimer": "All product data in this file is demo/mock data for hackathon demonstration. No real product information, prices, or availability is represented. Never present this data as live information."
+}
