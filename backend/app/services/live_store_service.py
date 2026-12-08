@@ -195,19 +195,21 @@ def _guess_category(name: str, fallback_cat: Optional[str] = None) -> str:
         return "footwear"
     if re.search(r"\b(?:dslr|mirrorless|camcorder|action cam|gopro|digital camera)\b", primary_nl):
         return "camera"
+    if re.search(r"\b(?:gaming chair|office chair|ergonomic chair|study table|office desk|bookshelf|sofa|recliner|furniture)\b", primary_nl):
+        return "furniture"
     if re.search(r"\b(?:playstation|ps5|xbox|nintendo|gaming console|gamepad|joystick)\b", primary_nl):
         return "gaming"
-    if re.search(r"\b(?:perfume|fragrance|eau de|serum|moisturizer|sunscreen|shampoo|lipstick|face wash|cleanser|skincare)\b", primary_nl):
+    if re.search(r"\b(?:perfume|fragrance|eau de|serum|moisturizer|moisturiser|moisturizing|moisturising|sunscreen|shampoo|conditioner|lipstick|lip gloss|lip balm|foundation|concealer|eyeliner|kajal|mascara|blush|primer|compact|highlighter|nail polish|makeup|cosmetic|cosmetics|face wash|body wash|cleanser|skincare|lotion|face cream|day cream|night cream|toner|scrub)\b", primary_nl):
         return "beauty"
-    if re.search(r"\b(?:paperback|hardcover|kindle edition|novel|textbook)\b", primary_nl):
+    if re.search(r"\b(?:paperback|hardcover|hardback|kindle edition|novel|textbook|books?)\b", primary_nl):
         return "books"
     return fallback_cat or "electronics"
 
 
 _NOISE_BRAND_TOKENS = {
     "by", "new", "original", "portable", "wireless", "smart", "semi", "automatic",
-    "men", "men's", "mens", "women", "women's", "womens", "unisex", "pack", "set",
-    "combo", "all", "latest", "mini", "best", "top", "pro",
+    "men", "men's", "mens", "women", "women's", "womens", "women’s", "unisex", "pack", "set",
+    "combo", "all", "latest", "mini", "best", "top", "pro", "professional",
 }
 
 _KNOWN_BRAND_CUES = [
@@ -224,6 +226,9 @@ _KNOWN_BRAND_CUES = [
     ("levis", "Levi's"), ("zara", "Zara"), ("jbl", "JBL"), ("boat", "boAt"), ("bose", "Bose"),
     ("sennheiser", "Sennheiser"), ("dyson", "Dyson"), ("philips", "Philips"), ("canon", "Canon"),
     ("nikon", "Nikon"), ("logitech", "Logitech"), ("keychron", "Keychron"), ("whirlpool", "Whirlpool"),
+    ("lakme", "Lakme"), ("lakmé", "Lakme"), ("maybelline", "Maybelline"), ("cetaphil", "Cetaphil"),
+    ("minimalist", "Minimalist"), ("nivea", "Nivea"), ("garnier", "Garnier"), ("mamaearth", "Mamaearth"),
+    ("vaseline", "Vaseline"), ("foxtale", "Foxtale"), ("wishcare", "WishCare"), ("campus", "Campus"),
 ]
 
 
@@ -526,7 +531,7 @@ def fetch_snapdeal(query: str, limit: int = 8) -> List[Dict[str, Any]]:
     return items
 
 
-_NON_ELECTRONICS_CATEGORIES = {"clothing", "footwear", "beauty", "books"}
+_NON_ELECTRONICS_CATEGORIES = {"clothing", "footwear", "beauty", "books", "furniture"}
 
 
 def search_all_live_stores(

@@ -58,6 +58,12 @@ _TYPO_MAP = {
     "friz": "fridge", "refregerator": "refrigerator", "refridgerator": "refrigerator",
     "televison": "television", "parfume": "perfume", "perfum": "perfume",
     "kurtha": "kurta", "sari": "saree", "trowser": "trouser", "undr": "under", "belw": "below",
+    "mackup": "makeup", "makup": "makeup", "makekup": "makeup",
+    "skincreer": "skincare", "skincere": "skincare", "skincaer": "skincare", "skincar": "skincare",
+    "sunscren": "sunscreen", "suncreen": "sunscreen", "sunscrem": "sunscreen",
+    "moisturiser": "moisturizer", "moisturizer": "moisturizer", "moisturising": "moisturizing",
+    "foundaton": "foundation", "lipstik": "lipstick", "eyelner": "eyeliner", "mascra": "mascara",
+    "concealor": "concealer", "shampo": "shampoo", "conditoner": "conditioner",
 }
 
 _SHOPPING_VOCAB = sorted(set(_TYPO_MAP.values()) | {
@@ -73,6 +79,8 @@ _SHOPPING_VOCAB = sorted(set(_TYPO_MAP.values()) | {
     "camera", "dslr", "mirrorless", "gopro", "playstation", "xbox", "nintendo", "console",
     "refrigerator", "fridge", "washing", "machine", "microwave", "conditioner", "vacuum", "fryer",
     "perfume", "fragrance", "serum", "sunscreen", "shampoo", "lipstick", "moisturizer", "cleanser",
+    "makeup", "skincare", "foundation", "concealer", "eyeliner", "kajal", "mascara", "blush", "primer", "toner", "lotion",
+    "lakme", "maybelline", "loreal", "cetaphil", "minimalist", "nivea", "garnier", "mamaearth", "plum", "nykaa",
     "speaker", "soundbar", "monitor", "keyboard", "mouse", "charger", "backpack", "bag", "wallet",
     "zara", "nike", "adidas", "puma", "reebok", "skechers", "bata", "woodland", "levis", "snitch",
     "apple", "dell", "lenovo", "asus", "acer", "samsung", "sony", "boat", "fossil", "casio", "titan",
@@ -141,6 +149,7 @@ class WatsonxService:
         "t-shirt": "clothing", "tshirt": "clothing", "jacket": "clothing", "jackets": "clothing",
         "dress": "clothing", "dresses": "clothing", "kurta": "clothing", "hoodie": "clothing",
         "cameras": "camera", "perfume": "beauty", "perfumes": "beauty", "skincare": "beauty",
+        "makeup": "beauty", "cosmetics": "beauty", "gaming chair": "furniture",
         "book": "books", "appliance": "home_appliance", "appliances": "home_appliance",
     }
     _USE_CASE_SPEC_KEYS = {"purpose", "use_case", "usecase", "usage", "intended_use"}
@@ -323,10 +332,14 @@ class WatsonxService:
             intent["category"] = "clothing"
         elif re.search(r"\b(?:camera|dslr|mirrorless|gopro)\b", ql):
             intent["category"] = "camera"
+        elif re.search(r"\b(?:gaming chair|office chair|ergonomic chair|study table|office desk|bookshelf|sofa|recliner|furniture)\b", ql):
+            intent["category"] = "furniture"
         elif re.search(r"\b(?:playstation|ps5|xbox|nintendo|gaming console)\b", ql):
             intent["category"] = "gaming"
-        elif re.search(r"\b(?:perfume|fragrance|skincare|serum|sunscreen|shampoo|lipstick|moisturizer|cleanser)\b", ql):
+        elif re.search(r"\b(?:perfume|fragrance|skincare|makeup|cosmetics|serum|sunscreen|shampoo|conditioner|lipstick|lip gloss|lip balm|foundation|concealer|eyeliner|kajal|mascara|blush|primer|compact|highlighter|nail polish|moisturizer|moisturiser|moisturizing|moisturising|cleanser|face wash|body wash|lotion|face cream|day cream|night cream|toner|scrub)\b", ql):
             intent["category"] = "beauty"
+        elif re.search(r"\b(?:book|books|novel|hardcover|hardback|paperback|textbook)\b", ql):
+            intent["category"] = "books"
         elif re.search(r"\b(?:washing machine|refrigerator|fridge|freezer|microwave|air conditioner|split ac|window ac|inverter ac|\d(?:\.\d)?\s*ton\s*ac|air fryer|water purifier|vacuum|mixer|grinder|geyser)\b", ql):
             intent["category"] = "home_appliance"
         # Brands
@@ -359,6 +372,11 @@ class WatsonxService:
             "hrx": "HRX", "wrogn": "Wrogn", "fossil": "Fossil", "casio": "Casio", "titan": "Titan",
             "canon": "Canon", "nikon": "Nikon", "gopro": "GoPro",
             "honor": "Honor", "tecno": "Tecno", "infinix": "Infinix", "lava": "Lava",
+            "lakme": "Lakme", "lakmé": "Lakme", "maybelline": "Maybelline", "loreal": "L'Oreal",
+            "l'oreal": "L'Oreal", "cetaphil": "Cetaphil", "minimalist": "Minimalist",
+            "nivea": "Nivea", "garnier": "Garnier", "mamaearth": "Mamaearth",
+            "plum": "Plum", "nykaa": "Nykaa", "foxtale": "Foxtale", "wishcare": "WishCare",
+            "vaseline": "Vaseline", "campus": "Campus",
             "philips": "Philips", "dyson": "Dyson", "logitech": "Logitech", "keychron": "Keychron",
         }
         detected_brands = []

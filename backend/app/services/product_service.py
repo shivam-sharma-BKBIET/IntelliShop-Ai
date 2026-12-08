@@ -46,6 +46,7 @@ class ProductService:
         "t-shirt": "clothing", "tshirt": "clothing", "jacket": "clothing", "jackets": "clothing",
         "dress": "clothing", "dresses": "clothing", "kurta": "clothing", "hoodie": "clothing",
         "cameras": "camera", "perfume": "beauty", "perfumes": "beauty", "skincare": "beauty",
+        "makeup": "beauty", "cosmetics": "beauty", "gaming chair": "furniture", "chair": "furniture",
         "book": "books", "appliance": "home_appliance", "appliances": "home_appliance",
     }
 
@@ -74,6 +75,7 @@ class ProductService:
         "televisions", "shoe", "shoes", "sneaker", "sneakers", "footwear",
         "jeans", "denim", "shirt", "shirts", "tshirt", "t-shirt", "jacket",
         "dress", "kurta", "clothing", "apparel", "fashion", "camera", "cameras",
+        "makeup", "skincare", "cosmetics", "beauty", "book", "books", "furniture",
         "product", "products", "electronics", "accessories", "accessory",
         "device", "gadget", "item", "items", "men", "mens", "women", "womens",
         "boys", "girls", "kids",
@@ -926,7 +928,7 @@ class ProductService:
         if brand in ("apple", "dell", "hp", "lenovo"):
             evidence.append(f"✓ {product.get('brand')} publishes corporate EPEAT/lifecycle & recyclable packaging standards")
         if not evidence:
-            evidence.append("△ Inferred from device category; store listing omits formal eco-certifications")
+            evidence.append("△ Inferred from product category; store listing omits formal eco-certifications")
         return evidence
 
 

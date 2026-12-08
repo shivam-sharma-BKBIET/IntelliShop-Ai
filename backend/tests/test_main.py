@@ -211,6 +211,10 @@ class TestIntentExtraction:
         r4 = self.svc.extract_intent("1.5 ton split ac under 40000")
         assert r4["category"] == "home_appliance"
         assert r4["budget"] == 40000.0
+        r5 = self.svc.extract_intent("mackup kit and skincreer moisturizer")
+        assert r5["category"] == "beauty"
+        assert "makeup" in (r5["corrected_query"] or "")
+        assert "skincare" in (r5["corrected_query"] or "")
 
 
 # ── Unit: NLU / review analysis ────────────────────────────────────────────────
