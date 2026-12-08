@@ -8,6 +8,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from slowapi.util import get_remote_address
 import logging
 import os
+import threading
 from .config import settings
 from .database import engine, Base, SessionLocal, ensure_database_ready
 from . import models  # noqa: F401 — ensure models are registered
@@ -21,19 +22,27 @@ logger = logging.getLogger(__name__)
 limiter = Limiter(key_func=get_remote_address, default_limits=["120/minute"])
 
 
+def _warm_catalog_background() -> None:
+    """Seed empty SQLite DB in a background thread so ASGI startup never blocks port binding."""
+    db = SessionLocal()
+    try:
+        from .services.product_service import product_service
+        product_service.warm_live_catalog_if_empty(db)
+    except Exception as exc:
+        logger.warning("Background live catalog warm-up skipped: %s", exc)
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # ── Startup ────────────────────────────────────────────────────────────
     logger.info("Starting IntelliShop AI Backend (CLOUD_MODE=%s)", settings.CLOUD_MODE)
     ensure_database_ready()
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-    db = SessionLocal()
-    try:
-        from .services.product_service import product_service
-        product_service.warm_live_catalog_if_empty(db)
-    finally:
-        db.close()
-    logger.info("Database initialised and seeded: %s", settings.DATABASE_URL)
+    # Run catalog warm-up asynchronously so cloud platforms (Render/Code Engine) bind $PORT immediately
+    threading.Thread(target=_warm_catalog_background, daemon=True, name="catalog-warmup").start()
+    logger.info("Database initialised: %s", settings.DATABASE_URL)
 
     from .services.watsonx_service import watsonx_service
     from .services.nlu_service import nlu_service
