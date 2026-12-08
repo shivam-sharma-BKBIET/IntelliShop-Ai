@@ -26,6 +26,8 @@ async def get_recommendations(
     start = time.time()
     request_id = str(uuid.uuid4())
     query = validate_user_input(request.query)
+    if not query:
+        raise HTTPException(status_code=400, detail="Invalid search query")
     intent_data = watsonx_service.extract_intent(query)
     # Merge user preferences
     if request.preferences:
@@ -57,14 +59,17 @@ async def get_recommendations(
 
 @router.post("/compare", response_model=list[ProductSchema])
 async def compare_products(request: CompareRequest, db: Session = Depends(get_db)):
-    if len(request.product_ids) > settings.MAX_PRODUCT_COMPARISON:
+    unique_ids = list(dict.fromkeys(request.product_ids))
+    if len(unique_ids) < 2:
+        raise HTTPException(status_code=400, detail="Select at least 2 distinct products to compare")
+    if len(unique_ids) > settings.MAX_PRODUCT_COMPARISON:
         raise HTTPException(
             status_code=400,
             detail=f"Maximum {settings.MAX_PRODUCT_COMPARISON} products can be compared",
         )
     products = []
     not_found = []
-    for pid in request.product_ids:
+    for pid in unique_ids:
         p = product_service.get_product_by_id(pid, db=db)
         if p:
             products.append(ProductSchema(**{k: v for k, v in p.items() if not k.startswith("_")}))

@@ -58,7 +58,7 @@ function ProductCard({ rec, onSelect, selected, idx }: {
   const p = rec.product;
   const buy = BUY_CONFIG[rec.buy_recommendation] || BUY_CONFIG.MONITOR;
   const trend = TREND_CONFIG[rec.trend_indicator] || TREND_CONFIG.STABLE;
-  const fp = (n: number) => `₹${n?.toLocaleString('en-IN')}`;
+  const fp = (n?: number | null) => (n != null ? `₹${Number(n).toLocaleString('en-IN')}` : '—');
   const [expanded, setExpanded] = useState(idx === 0);
 
   return (
@@ -282,12 +282,13 @@ export default function SearchPage() {
   }, [imagePreview]);
 
   useEffect(() => {
+    if (!router.isReady) return;
     const q = router.query.q as string;
     const m = router.query.mode as 'text' | 'image' | 'voice';
     if (m === 'text' || m === 'image' || m === 'voice') setMode(m);
     if (q) { setQuery(q); runSearch(q, undefined, m || 'text'); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [router.query]);
+  }, [router.isReady, router.query]);
 
   useEffect(() => {
     if (mode !== 'text' || query.trim().length < 2) {

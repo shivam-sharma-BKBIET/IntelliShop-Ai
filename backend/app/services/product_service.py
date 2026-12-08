@@ -338,9 +338,9 @@ class ProductService:
         else:
             catalog = []
 
-        # Consensus category check when intent.category is None (prevents off-topic store noise like fridges for apparel queries)
+        # Consensus category check when intent.category is None and no explicit brand filter was given
         effective_intent = intent
-        if not norm_cat and from_live and catalog:
+        if not norm_cat and not intent.brands and from_live and catalog:
             q_source = intent.corrected_query or intent.raw_query or ""
             q_toks = [t for t in re.findall(r"[a-z0-9]+", q_source.lower()) if len(t) > 2 and t not in _STOP_WORDS]
             cat_counts: Dict[str, int] = {}

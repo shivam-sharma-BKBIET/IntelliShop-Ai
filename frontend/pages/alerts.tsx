@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useRouter } from 'next/router';
 import Link from 'next/link';
 import { getPriceAlerts, createPriceAlert, deletePriceAlert, listProducts } from '../services/api';
 
@@ -14,6 +15,7 @@ type Alert = {
 type Product = { id: string; product_name: string; brand: string; price: number; currency: string };
 
 export default function AlertsPage() {
+  const router = useRouter();
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [selectedProduct, setSelectedProduct] = useState('');
@@ -32,6 +34,11 @@ export default function AlertsPage() {
   };
 
   useEffect(() => { fetchData(); }, []);
+
+  useEffect(() => {
+    const pid = router.query.productId as string;
+    if (pid) setSelectedProduct(pid);
+  }, [router.query.productId]);
 
   const handleCreate = async () => {
     if (!selectedProduct || !targetPrice) { setError('Select a product and enter a target price.'); return; }

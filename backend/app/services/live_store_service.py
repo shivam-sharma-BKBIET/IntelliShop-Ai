@@ -53,7 +53,10 @@ def build_retail_query(raw_query: str, intent_dict: Optional[dict] = None) -> st
     cleaned = re.sub(r"(?:under|below|within|above|over|upto)?\s*(?:₹|rs\.?|inr)\s*\d[\d,]*(?:\.\d+)?\s*(?:k|lakh|lac)?\b", " ", raw, flags=re.I)
     cleaned = re.sub(r"(?:under|below|within|upto)?\s*\b\d[\d,]*(?:\.\d+)?\s*(?:k|lakh|lac)\b", " ", cleaned, flags=re.I)
     cleaned = re.sub(r"(?:under|below|within|upto)\s+\d[\d,]*", " ", cleaned, flags=re.I)
-    tokens = [t for t in re.findall(r"[A-Za-z0-9\+\-\.]+", cleaned) if t.lower() not in _STOP_WORDS]
+    tokens = [
+        t.strip(".") for t in re.findall(r"[A-Za-z0-9\+\-\.]+", cleaned)
+        if t.strip(".") and t.strip(".").lower() not in _STOP_WORDS
+    ]
 
     # Ensure brands from intent are preserved; only append category if tokens are empty
     parts: List[str] = []

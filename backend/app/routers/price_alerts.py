@@ -63,6 +63,9 @@ async def create_alert(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user_or_public),
 ):
+    prod = product_service.get_product_by_id(data.product_id, db=db)
+    if not prod:
+        raise HTTPException(status_code=404, detail=f"Product '{data.product_id}' not found")
     alert = models.PriceAlert(
         id=str(uuid.uuid4()),
         user_id=current_user.id,

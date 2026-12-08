@@ -165,6 +165,9 @@ export default function ProductDetail() {
               <Link href={`/compare?ids=${product.id}`} className="btn btn-secondary">
                 ⇄ Compare
               </Link>
+              <Link href={`/alerts?productId=${product.id}`} className="btn btn-secondary">
+                🔔 Price Alert
+              </Link>
               {product.source_url && (
                 <a href={product.source_url} target="_blank" rel="noreferrer" className="btn btn-primary">
                   Official Site ↗
@@ -265,6 +268,13 @@ export default function ProductDetail() {
       </div>
 
       {/* Cross-Store Price Comparison Tab */}
+      {tab === 'stores' && !storeData && (
+        <div style={cardStyle}>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--text2)' }}>
+            Live cross-store prices are temporarily unavailable. Use the Official Site link above or refresh in a moment.
+          </p>
+        </div>
+      )}
       {tab === 'stores' && storeData && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div style={cardStyle}>
@@ -497,6 +507,11 @@ export default function ProductDetail() {
               <Line type="monotone" dataKey="price" stroke="#6366f1" strokeWidth={2.5} dot={{ r: 4 }} activeDot={{ r: 6 }} />
             </LineChart>
           </ResponsiveContainer>
+          {(priceData.history as unknown[])?.length <= 1 && (
+            <p style={{ fontSize: 12, color: 'var(--text2)', marginTop: 10 }}>
+              1 live price snapshot recorded today — check back as prices update to see multi-day trend lines.
+            </p>
+          )}
         </div>
       )}
 

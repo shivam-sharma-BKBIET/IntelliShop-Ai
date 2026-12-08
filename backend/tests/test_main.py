@@ -604,6 +604,8 @@ class TestAPI:
         assert cmp_resp.status_code == 200
         assert len(cmp_resp.json()) == 2
         assert client.post("/api/compare", json={"product_ids": ["live-lenovo-001"]}).status_code == 422
+        assert client.post("/api/compare", json={"product_ids": ["live-lenovo-001", "live-lenovo-001"]}).status_code == 400
+        assert client.post("/api/recommend", json={"query": "   <>  ", "max_results": 3}).status_code == 400
 
     def test_multimodal_and_voice_search(self):
         from PIL import Image
@@ -722,6 +724,7 @@ class TestAuthListsAlertsSecurity:
         aid = a.json()["id"]
         assert any(i["id"] == aid for i in client.get("/api/price-alerts").json())
         assert client.delete(f"/api/price-alerts/{aid}").status_code == 204
+        assert client.post("/api/price-alerts", json={"product_id": "non-existent-id", "target_price": 5000.0}).status_code == 404
 
     def test_security_injection_and_xss(self):
         from app.security import sanitize_external_content, validate_user_input

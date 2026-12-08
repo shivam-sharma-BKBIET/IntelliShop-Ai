@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 export function BrandLogo({ size = 32 }: { size?: number }) {
-  const gradId = `ishop-grad-${size}`;
+  const uid = useId().replace(/:/g, '');
+  const gradId = `ishop-grad-${size}-${uid}`;
   return (
     <svg
       width={size}
