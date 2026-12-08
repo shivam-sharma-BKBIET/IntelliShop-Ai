@@ -58,6 +58,7 @@ async def multimodal_search(
     start = time.time()
     request_id = str(uuid.uuid4())
     search_query = validate_user_input(description or "")
+    image_result: dict = {}
 
     if file:
         # Validate file
@@ -87,7 +88,7 @@ async def multimodal_search(
                     status_code=422,
                     detail="Could not reliably identify this product. Please provide a clearer image or add a text description.",
                 )
-            search_query = image_result.get("suggested_query", "product")
+            search_query = image_result.get("suggested_query") or search_query
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
@@ -96,6 +97,11 @@ async def multimodal_search(
         raise HTTPException(status_code=400, detail="Provide an image or description")
 
     intent_data = watsonx_service.extract_intent(search_query)
+    if image_result.get("brand") and not intent_data.get("brands"):
+        intent_data["brands"] = [image_result["brand"]]
+    if image_result.get("category") and not intent_data.get("category"):
+        intent_data["category"] = image_result["category"]
+    intent_data = watsonx_service._normalise_intent(intent_data)
     intent = IntentSchema(**intent_data)
     products_data = product_service.search_products(intent, max_results=10, db=db)
     products = []

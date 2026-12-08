@@ -264,6 +264,7 @@ export default function SearchPage() {
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageHint, setImageHint] = useState('');
+  const [detectedImageLabel, setDetectedImageLabel] = useState('');
   const [dragActive, setDragActive] = useState(false);
   const [voiceActive, setVoiceActive] = useState(false);
   const [voiceText, setVoiceText] = useState('');
@@ -319,6 +320,7 @@ export default function SearchPage() {
     if (imagePreview) URL.revokeObjectURL(imagePreview);
     setImageFile(f);
     setImagePreview(URL.createObjectURL(f));
+    setDetectedImageLabel('');
     setError('');
     if (autoRun) runSearch(imageHint, f, 'image');
   };
@@ -335,15 +337,27 @@ export default function SearchPage() {
         setError('Please drop/upload a product image or enter a short description.');
         return;
       }
-      setLoading(true); setResults([]); setSearched(true);
+      setLoading(true); setResults([]); setSearched(true); setDetectedImageLabel('');
       try {
         let resolvedQ = hint;
+        let detectedBrands: string[] | undefined;
         if (targetFile) {
           const imgRes = await imageSearch(targetFile, hint || undefined);
-          resolvedQ = imgRes.query || hint || 'Best laptop and electronics';
-          if (!hint) setImageHint(resolvedQ);
+          resolvedQ = imgRes.query || hint || '';
+          if (!resolvedQ) {
+            setError('Could not reliably identify the product from this image. Please add a short description.');
+            return;
+          }
+          setDetectedImageLabel(resolvedQ);
+          if (Array.isArray(imgRes.intent?.brands) && imgRes.intent.brands.length > 0) {
+            detectedBrands = imgRes.intent.brands;
+          }
         }
-        const data = await getRecommendations(resolvedQ, undefined, 5);
+        const data = await getRecommendations(
+          resolvedQ,
+          detectedBrands ? { brands: detectedBrands } : undefined,
+          5,
+        );
         setResults(data.recommendations || []);
         setIntent(data.intent || null);
       } catch (e: unknown) {
@@ -566,6 +580,7 @@ export default function SearchPage() {
                         e.stopPropagation();
                         setImageFile(null);
                         setImagePreview(null);
+                        setDetectedImageLabel('');
                         if (fileRef.current) fileRef.current.value = '';
                       }}
                       style={{
@@ -718,7 +733,9 @@ export default function SearchPage() {
             background: 'rgba(99,102,241,0.06)', border: '1px solid rgba(99,102,241,0.15)', borderRadius: 10,
           }}>
             <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent2)', letterSpacing: '0.5px', marginRight: 4 }}>INTENT</span>
+            {mode === 'image' && detectedImageLabel && <span style={{ fontSize: 12, background: 'rgba(16,185,129,0.14)', color: '#10b981', padding: '2px 10px', borderRadius: 10, fontWeight: 600 }}>📷 Vision detected: &ldquo;{detectedImageLabel}&rdquo;</span>}
             {intent.corrected_query && <span style={{ fontSize: 12, background: 'rgba(6,182,212,0.12)', color: '#06b6d4', padding: '2px 10px', borderRadius: 10, fontWeight: 600 }}>Understood: &ldquo;{intent.corrected_query as string}&rdquo;</span>}
+            {Array.isArray(intent.brands) && (intent.brands as string[]).map((b, i) => <span key={i} style={{ fontSize: 12, background: 'rgba(168,85,247,0.14)', color: '#c084fc', padding: '2px 10px', borderRadius: 10, fontWeight: 600 }}>{b}</span>)}
             {intent.category && <span style={{ fontSize: 12, background: 'rgba(99,102,241,0.15)', color: 'var(--accent2)', padding: '2px 10px', borderRadius: 10, fontWeight: 600 }}>{intent.category as string}</span>}
             {intent.budget && <span style={{ fontSize: 12, background: 'rgba(34,197,94,0.1)', color: '#22c55e', padding: '2px 10px', borderRadius: 10, fontWeight: 600 }}>₹{(intent.budget as number).toLocaleString('en-IN')}</span>}
             {(intent.specifications as Record<string,string>)?.ram && <span style={{ fontSize: 12, background: 'rgba(168,85,247,0.1)', color: '#a855f7', padding: '2px 10px', borderRadius: 10, fontWeight: 600 }}>{(intent.specifications as Record<string,string>).ram} RAM</span>}

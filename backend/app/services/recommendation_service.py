@@ -109,6 +109,12 @@ class RecommendationService:
                 w_val = 0.40; w_pref = 0.25; w_spec = 0.20; w_qual = 0.15
             if "performance" in intent.priorities:
                 w_spec = 0.35; w_qual = 0.30; w_val = 0.20; w_pref = 0.15
+            if intent.brands or product.get("_relevance_score") is not None:
+                # Prioritize query/brand/model relevance when the user searched a specific product or brand
+                w_pref = max(w_pref, 0.42)
+                w_val = min(w_val, 0.22)
+                w_spec = min(w_spec, 0.20)
+                w_qual = round(1.0 - w_pref - w_val - w_spec, 2)
 
             final_score = round(
                 pref_match * w_pref + spec_match * w_spec
@@ -121,6 +127,7 @@ class RecommendationService:
             scored.append({
                 "product": product,
                 "final_score": final_score,
+                "_search_score": float(product.get("_score") or 0.0),
                 "preference_match": round(pref_match, 1),
                 "spec_match": round(spec_match, 1),
                 "value_score": round(value_score, 1),
@@ -131,7 +138,7 @@ class RecommendationService:
                 "trend_score": trend_score,
             })
 
-        scored.sort(key=lambda x: x["final_score"], reverse=True)
+        scored.sort(key=lambda x: (x["final_score"], x["_search_score"]), reverse=True)
         recommendations = []
         for rank, item in enumerate(scored[:max_results], start=1):
             p = item["product"]
@@ -167,17 +174,23 @@ class RecommendationService:
         return recommendations
 
     def _preference_match(self, product: dict, intent: IntentSchema) -> float:
-        score = 45.0
+        rel_score = product.get("_relevance_score")
+        if rel_score is not None:
+            score = float(rel_score) * 0.65 + 25.0
+        else:
+            score = 45.0
         if intent.brands:
-            if product.get("brand", "").lower() in [b.lower() for b in intent.brands]:
-                score += 40
+            prod_brand = (product.get("brand") or "").lower()
+            prod_name = (product.get("product_name") or "").lower()
+            if any(b.lower() == prod_brand or b.lower() in prod_name for b in intent.brands):
+                score = max(score, 85.0)
         if intent.sustainability_preference and product.get("sustainability"):
-            score += 10
+            score += 8
         if "battery" in intent.priorities:
             batt = str(product.get("specifications", {}).get("battery", ""))
             if batt:
                 score += 5
-        return min(100.0, score)
+        return round(min(100.0, max(10.0, score)), 1)
 
     def _spec_match(self, product: dict, intent: IntentSchema) -> float:
         specs = product.get("specifications") or {}

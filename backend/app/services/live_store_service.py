@@ -119,6 +119,43 @@ def _clean_text(text: Optional[str]) -> str:
     return re.sub(r"\s+", " ", norm).strip()
 
 
+_ACCESSORY_RE = re.compile(
+    r"\b(?:backpack|laptop bags?|tote|satchel|handbag|briefcase|sleeve|covers?|cases?|"
+    r"back cover|flip cover|bumper case|magsafe case|mag-safe case|screen protector|screen guard|"
+    r"tempered glass|lens protector|charger|adapter|cooling pad|laptop stand|phone stand|watch strap|"
+    r"watch band|cable|pendrive|flash drive|vinyl|sticker|skin|screwdriver|tool kit|cleaning kit|"
+    r"converter|powerbank|power bank|desk|study table|usb hub|webcam|mouse|keyboard|selfie|"
+    r"speaker|soundbar|shoe rack|shoe stand|shoe polish|shoe bag|shoe dryer|shoe dehumidifier)\b"
+)
+_HEADPHONE_RE = re.compile(
+    r"\b(?:headphone|headphones|earbud|earbuds|earphone|earphones|airpod|airpods|wh-1000\w*|"
+    r"airdopes|neckband|headset|true wireless|tws)\b"
+)
+_WATCH_RE = re.compile(r"\b(?:smartwatch|smartwatches|smart watch|fitness band|wrist watch|analog watch|digital watch|watch)\b")
+_TABLET_RE = re.compile(r"\b(?:ipad|tablet|tablets)\b")
+_TV_RE = re.compile(r"\b(?:qled|oled tv|smart tv|television|4k tv|led tv)\b")
+_LAPTOP_RE = re.compile(
+    r"\b(?:laptop|laptops|notebook|macbook|thinkpad|ideapad|vivobook|zenbook|inspiron|"
+    r"pavilion|victus|omnibook|surface pro|chromebook)\b"
+)
+_PHONE_RE = re.compile(
+    r"\b(?:iphone|smartphone|smartphones|mobile phone|galaxy [szmaf]\w*|oneplus|redmi|realme|"
+    r"iqoo|poco|vivo|oppo|motorola|pixel|nothing phone|cmf phone|5g mobile|5g phone)\b"
+)
+_APPLIANCE_RE = re.compile(
+    r"\b(?:washing machine|water purifier|induction|refrigerator|microwave|air conditioner|vacuum|air fryer)\b"
+)
+_CLOTHING_RE = re.compile(
+    r"\b(?:jeans|denim|shirt|t-?shirt|tee|trouser|trousers|pants|pant|chino|chinos|jogger|joggers|"
+    r"trackpant|jacket|hoodie|sweatshirt|sweater|cardigan|kurta|kurti|saree|dress|skirt|shorts|"
+    r"blazer|coat|legging|leggings|pullover|overshirt|polo|cargo|apparel|clothing)\b"
+)
+_FOOTWEAR_RE = re.compile(
+    r"\b(?:shoe|shoes|sneaker|sneakers|running shoes?|footwear|sandal|sandals|loafer|loafers|"
+    r"boot|boots|slipper|slippers|flip flops?|trainer|trainers)\b"
+)
+
+
 def _guess_category(name: str, fallback_cat: Optional[str] = None) -> str:
     nl = _clean_text(name).lower()
     # Strip compatibility clauses & earbud "charging case" phrases without cutting clothing fit terms ("Baggy Fit", "Slim Fit")
@@ -129,35 +166,25 @@ def _guess_category(name: str, fallback_cat: Optional[str] = None) -> str:
     )
 
     # Audio & wearables first so "Wireless Earbuds ... Charging Case" never falls into accessories
-    if any(w in primary_nl for w in ["headphone", "earbud", "earphone", "airpod", "wh-1000", "airdopes", "neckband", "headset", "true wireless", "(tws)", "tws earbuds", "tws on ear", "tws in ear"]):
+    if _HEADPHONE_RE.search(primary_nl):
         return "headphones"
-    if any(w in primary_nl for w in [
-        "backpack", "laptop bag", "laptop bags", "tote", "satchel", "handbag", "briefcase",
-        "sleeve", "cover", "case", "charger", "adapter", "cooling pad", "stand",
-        "cable", "pendrive", "flash drive", "vinyl", "sticker", "skin", "screwdriver",
-        "tool kit", "cleaning kit", "converter", "powerbank", "power bank", "desk", "table",
-        "usb hub", "webcam", "mouse", "keyboard", "selfie", "speaker",
-    ]):
+    if _ACCESSORY_RE.search(primary_nl):
         return "accessories"
-    if any(w in primary_nl for w in ["smartwatch", "smart watch", "fitness band", "watch"]):
+    if _WATCH_RE.search(primary_nl):
         return "smartwatch"
-    if any(w in primary_nl for w in ["ipad", "tablet"]):
+    if _TABLET_RE.search(primary_nl):
         return "tablet"
-    if any(w in primary_nl for w in ["qled", "oled tv", "smart tv", "television", "4k tv", "led tv"]):
+    if _TV_RE.search(primary_nl):
         return "television"
-    if any(w in primary_nl for w in ["laptop", "notebook", "macbook", "thinkpad", "ideapad", "vivobook", "inspiron", "pavilion", "victus", "omnibook", "surface pro", "chromebook"]):
+    if _LAPTOP_RE.search(primary_nl):
         return "laptop"
-    if any(w in primary_nl for w in [
-        "iphone", "smartphone", "mobile phone", "galaxy s", "galaxy a", "galaxy m",
-        "oneplus", "redmi", "realme", "iqoo", "poco ", "vivo ", "oppo ", "motorola", "pixel",
-        "5g mobile", "5g phone",
-    ]) or ("5g" in primary_nl and ("ram" in primary_nl or "rom" in primary_nl)):
+    if _PHONE_RE.search(primary_nl) or ("5g" in primary_nl and ("ram" in primary_nl or "rom" in primary_nl)):
         return "smartphone"
-    if any(w in primary_nl for w in ["washing machine", "water purifier", "induction", "refrigerator", "microwave", "air conditioner", "vacuum", "air fryer"]):
+    if _APPLIANCE_RE.search(primary_nl):
         return "home_appliance"
-    if re.search(r"\b(?:jeans|denim|shirt|t-?shirt|tee|trouser|trousers|pants|pant|chino|chinos|jogger|joggers|trackpant|jacket|hoodie|sweatshirt|sweater|cardigan|kurta|kurti|saree|dress|skirt|shorts|blazer|coat|legging|leggings|pullover|overshirt|polo|cargo|apparel|clothing)\b", primary_nl):
+    if _CLOTHING_RE.search(primary_nl):
         return "clothing"
-    if any(w in primary_nl for w in ["shoe", "sneaker", "running", "footwear", "sandal", "loafer", "boot", "slipper", "flip flop", "trainer"]):
+    if _FOOTWEAR_RE.search(primary_nl):
         return "footwear"
     if re.search(r"\b(?:dslr|mirrorless|camcorder|action cam|gopro|digital camera)\b", primary_nl):
         return "camera"

@@ -189,6 +189,16 @@ class TestIntentExtraction:
         rq = build_retail_query("jense", result)
         assert rq.lower() == "jeans"
 
+    def test_compound_iphone_space_normalization(self):
+        result = self.svc.extract_intent("i phone 17 pro")
+        assert result["corrected_query"] == "iphone 17 pro"
+        assert result["category"] == "smartphone"
+        assert "Apple" in result["brands"]
+        rq = build_retail_query("i phone 17 pro", result)
+        assert "iphone" in rq.lower()
+        assert "17" in rq.lower()
+        assert "apple" in rq.lower()
+
 
 # ── Unit: NLU / review analysis ────────────────────────────────────────────────
 
@@ -316,6 +326,176 @@ class TestProductService:
             assert all("refrigerator" not in p["product_name"].lower() for p in results)
             assert any("jeans" in p["product_name"].lower() for p in results)
 
+    def test_brand_and_model_strict_filtering_iphone_vs_samsung(self):
+        from app.services.live_store_service import _guess_category
+        assert _guess_category("Comfortable Men's Slim Fit Jeans") == "clothing"
+        assert _guess_category("Origin OMS1 Shoe Rack Dehumidifier") == "accessories"
+        assert _guess_category("Gripp Armor Mag-Safe Case For Iphone 17 Pro") == "accessories"
+
+        mixed_phones = [
+            {
+                "id": "live-samsung-s26",
+                "product_name": "SAMSUNG Galaxy S26 Ultra 5G (12GB RAM, 256GB)",
+                "brand": "Samsung",
+                "category": "smartphone",
+                "source": "Croma",
+                "source_url": "https://www.croma.com/samsung-s26",
+                "price": 124999.0,
+                "currency": "INR",
+                "original_price": 146999.0,
+                "discount": 15.0,
+                "rating": 4.9,
+                "review_count": 500,
+                "availability": "In Stock",
+                "specifications": {"ram": "12GB"},
+                "seller": {"name": "Croma", "rating": 4.5},
+                "shipping": {"free": True, "estimated_days": "2-4"},
+                "return_policy": {"days": 7, "type": "replacement"},
+                "sustainability": {},
+            },
+            {
+                "id": "live-iphone-15",
+                "product_name": "Apple iPhone 15 (128GB, Black)",
+                "brand": "Apple",
+                "category": "smartphone",
+                "source": "Croma",
+                "source_url": "https://www.croma.com/iphone-15",
+                "price": 69990.0,
+                "currency": "INR",
+                "original_price": 79990.0,
+                "discount": 12.5,
+                "rating": 4.7,
+                "review_count": 400,
+                "availability": "In Stock",
+                "specifications": {},
+                "seller": {"name": "Croma", "rating": 4.5},
+                "shipping": {"free": True, "estimated_days": "2-4"},
+                "return_policy": {"days": 7, "type": "replacement"},
+                "sustainability": {},
+            },
+            {
+                "id": "live-iphone-17-pro-max",
+                "product_name": "Apple iPhone 17 Pro Max (256GB, Cosmic Orange)",
+                "brand": "Apple",
+                "category": "smartphone",
+                "source": "Croma",
+                "source_url": "https://www.croma.com/iphone-17-pro-max",
+                "price": 133990.0,
+                "currency": "INR",
+                "original_price": 139990.0,
+                "discount": 4.0,
+                "rating": 4.8,
+                "review_count": 120,
+                "availability": "In Stock",
+                "specifications": {},
+                "seller": {"name": "Croma", "rating": 4.5},
+                "shipping": {"free": True, "estimated_days": "2-4"},
+                "return_policy": {"days": 7, "type": "replacement"},
+                "sustainability": {},
+            },
+            {
+                "id": "live-iphone-17-pro",
+                "product_name": "Apple iPhone 17 Pro (256GB, Cosmic Orange)",
+                "brand": "Apple",
+                "category": "smartphone",
+                "source": "Croma",
+                "source_url": "https://www.croma.com/iphone-17-pro",
+                "price": 125990.0,
+                "currency": "INR",
+                "original_price": 129990.0,
+                "discount": 3.0,
+                "rating": 4.8,
+                "review_count": 90,
+                "availability": "In Stock",
+                "specifications": {},
+                "seller": {"name": "Croma", "rating": 4.5},
+                "shipping": {"free": True, "estimated_days": "2-4"},
+                "return_policy": {"days": 7, "type": "replacement"},
+                "sustainability": {},
+            },
+            {
+                "id": "live-iphone-17-case",
+                "product_name": "Gripp Armor Mag-Safe Case For Iphone 17 Pro - Grey",
+                "brand": "GRIPP",
+                "category": "accessories",
+                "source": "Tata CLiQ",
+                "source_url": "https://www.tatacliq.com/case",
+                "price": 1859.0,
+                "currency": "INR",
+                "original_price": 2499.0,
+                "discount": 25.0,
+                "rating": 4.3,
+                "review_count": 10,
+                "availability": "In Stock",
+                "specifications": {},
+                "seller": {"name": "Tata CLiQ", "rating": 4.4},
+                "shipping": {"free": True, "estimated_days": "3-5"},
+                "return_policy": {"days": 7, "type": "replacement"},
+                "sustainability": {},
+            },
+        ]
+        with patch("app.services.product_service.search_all_live_stores", return_value=mixed_phones):
+            intent = IntentSchema(**WatsonxService()._demo_intent("i phone 17 pro"))
+            results = self.svc.search_products(intent, max_results=10)
+            assert len(results) == 2
+            assert all(p["brand"] == "Apple" for p in results)
+            assert all("17" in p["product_name"] for p in results)
+            assert all("samsung" not in p["product_name"].lower() for p in results)
+            assert results[0]["id"] == "live-iphone-17-pro"
+
+            recs = RecommendationService().generate_recommendations(intent, max_results=5)
+            assert len(recs) == 2
+            assert recs[0].product.id == "live-iphone-17-pro"
+
+    def test_anchor_token_prevents_off_brand_accessories(self):
+        acc_fixture = [
+            {
+                "id": "live-keychron-k2",
+                "product_name": "Keychron K2 Wireless Mechanical Keyboard",
+                "brand": "Keychron",
+                "category": "accessories",
+                "source": "Amazon.in",
+                "source_url": "https://www.amazon.in/dp/KEYCHRON",
+                "price": 8499.0,
+                "currency": "INR",
+                "original_price": 9999.0,
+                "discount": 15.0,
+                "rating": 4.6,
+                "review_count": 210,
+                "availability": "In Stock",
+                "specifications": {},
+                "seller": {"name": "Amazon.in", "rating": 4.6},
+                "shipping": {"free": True, "estimated_days": "2-4"},
+                "return_policy": {"days": 7, "type": "replacement"},
+                "sustainability": {},
+            },
+            {
+                "id": "live-random-bag",
+                "product_name": "Generic Laptop Backpack 15.6 Inch",
+                "brand": "Generic",
+                "category": "accessories",
+                "source": "Snapdeal",
+                "source_url": "https://www.snapdeal.com/bag",
+                "price": 799.0,
+                "currency": "INR",
+                "original_price": 1999.0,
+                "discount": 60.0,
+                "rating": 4.5,
+                "review_count": 300,
+                "availability": "In Stock",
+                "specifications": {},
+                "seller": {"name": "Snapdeal", "rating": 4.1},
+                "shipping": {"free": True, "estimated_days": "3-6"},
+                "return_policy": {"days": 7, "type": "replacement"},
+                "sustainability": {},
+            },
+        ]
+        with patch("app.services.product_service.search_all_live_stores", return_value=acc_fixture):
+            intent = IntentSchema(**WatsonxService()._demo_intent("keychron k2 keyboard"))
+            results = self.svc.search_products(intent, max_results=5)
+            assert len(results) == 1
+            assert results[0]["id"] == "live-keychron-k2"
+
     def test_value_score_bounds(self):
         intent = IntentSchema(budget=80000.0)
         for p in SAMPLE_LIVE_FIXTURE:
@@ -431,6 +611,35 @@ class TestAPI:
         v_resp = client.post("/api/voice-search", data={"transcript": "best laptop under 70000 with 16GB RAM"})
         assert v_resp.status_code == 200
         assert v_resp.json()["total"] > 0
+
+        # Generic filename in demo_mode without vision API or hint must not silently return random laptops
+        buf2 = io.BytesIO()
+        Image.new("RGB", (64, 64), color="gray").save(buf2, format="PNG")
+        buf2.seek(0)
+        generic_img = client.post(
+            "/api/multimodal-search",
+            files={"file": ("IMG_20260101_120000.png", buf2, "image/png")},
+        )
+        assert generic_img.status_code == 422
+
+        # Vision AI path when demo_mode is False identifies exact product from pixels
+        buf3 = io.BytesIO()
+        Image.new("RGB", (64, 64), color="orange").save(buf3, format="PNG")
+        buf3.seek(0)
+        svc = WatsonxService()
+        svc.demo_mode = False
+        with patch.object(svc, "_call_vision_model", return_value={
+            "product_name": "Apple iPhone 17 Pro",
+            "brand": "Apple",
+            "category": "smartphone",
+            "search_query": "Apple iPhone 17 Pro",
+            "confidence": 0.94,
+        }):
+            res = svc.analyze_image(image_bytes=buf3.getvalue(), filename="download.png")
+            assert res["vision_used"] is True
+            assert res["suggested_query"] == "Apple iPhone 17 Pro"
+            assert res["brand"] == "Apple"
+            assert res["category"] == "smartphone"
 
     def test_chat_grounded_and_session(self):
         r1 = client.post("/api/chat", json={"message": "Tell me about Lenovo laptop under 70000"})

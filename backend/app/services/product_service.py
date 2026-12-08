@@ -49,6 +49,46 @@ class ProductService:
         "book": "books", "appliance": "home_appliance", "appliances": "home_appliance",
     }
 
+    _BRAND_ALIASES = {
+        "apple": {"apple", "iphone", "ipad", "macbook", "airpods", "imac"},
+        "xiaomi": {"xiaomi", "redmi", "poco", "mi"},
+        "samsung": {"samsung", "galaxy"},
+        "google": {"google", "pixel"},
+        "oneplus": {"oneplus", "nord"},
+        "sony": {"sony", "bravia", "playstation", "ps5"},
+        "asus": {"asus", "rog", "vivobook", "zenbook"},
+        "lenovo": {"lenovo", "thinkpad", "ideapad", "legion"},
+        "dell": {"dell", "xps", "inspiron", "alienware"},
+        "hp": {"hp", "pavilion", "victus", "spectre", "envy", "omnibook"},
+        "acer": {"acer", "aspire", "nitro", "predator"},
+        "nothing": {"nothing", "cmf"},
+        "motorola": {"motorola", "moto"},
+        "boat": {"boat", "airdopes"},
+    }
+
+    _GENERIC_CATEGORY_WORDS = {
+        "laptop", "laptops", "notebook", "notebooks", "smartphone", "smartphones",
+        "phone", "phones", "mobile", "mobiles", "headphone", "headphones",
+        "earphone", "earphones", "earbud", "earbuds", "headset", "smartwatch",
+        "watch", "watches", "tablet", "tablets", "tv", "tvs", "television",
+        "televisions", "shoe", "shoes", "sneaker", "sneakers", "footwear",
+        "jeans", "denim", "shirt", "shirts", "tshirt", "t-shirt", "jacket",
+        "dress", "kurta", "clothing", "apparel", "fashion", "camera", "cameras",
+        "product", "products", "electronics", "accessories", "accessory",
+        "device", "gadget", "item", "items", "men", "mens", "women", "womens",
+        "boys", "girls", "kids",
+    }
+
+    _MODIFIER_TOKENS = {
+        "pro", "max", "plus", "ultra", "mini", "lite", "air", "se", "fe",
+        "5g", "4g", "4k", "hd", "fhd", "oled", "qled", "amoled",
+        "wireless", "bluetooth", "anc", "noise", "cancelling",
+        "black", "white", "blue", "red", "grey", "gray", "silver", "gold",
+        "green", "pink", "orange", "titanium", "128gb", "256gb", "512gb",
+        "1tb", "2tb", "8gb", "16gb", "24gb", "32gb", "gen", "edition",
+        "series", "new", "latest",
+    }
+
     def _normalise_category(self, raw: str) -> str:
         return self._CATEGORY_MAP.get(raw.lower().strip(), raw.lower().strip())
 
@@ -251,9 +291,10 @@ class ProductService:
     def search_catalog_fast(
         self, intent: IntentSchema, max_results: int = 6, db=None
     ) -> List[Dict[str, Any]]:
-        """Query indexed SQLite catalog in <2ms first; only hit live stores if zero DB matches exist."""
+        """Query indexed SQLite catalog only when fresh, exact brand/model matches exist; otherwise hit live stores."""
         if db is not None:
             from .. import models
+            from datetime import timedelta
             db_q = db.query(models.Product)
             if intent.category:
                 norm_cat = self._normalise_category(intent.category)
@@ -262,10 +303,22 @@ class ProductService:
                 db_q = db_q.filter(models.Product.price <= float(intent.budget) * 1.15)
             rows = db_q.order_by(models.Product.last_updated.desc()).limit(120).all()
             if rows:
-                catalog = [self._product_to_dict(r) for r in rows]
-                filtered = self._filter_products(intent, catalog)
-                if filtered:
-                    return filtered[:max_results]
+                cutoff = datetime.now(timezone.utc) - timedelta(minutes=20)
+                fresh_rows = []
+                for r in rows:
+                    lu = r.last_updated
+                    if lu is not None:
+                        if lu.tzinfo is None:
+                            lu = lu.replace(tzinfo=timezone.utc)
+                        if lu >= cutoff:
+                            fresh_rows.append(r)
+                if fresh_rows:
+                    catalog = [self._product_to_dict(r) for r in fresh_rows]
+                    filtered = self._filter_products(intent, catalog)
+                    _, model_nums, _ = self._extract_query_terms(intent)
+                    has_exact_model = (not model_nums) or any(p.get("_model_hits", 0) > 0 for p in filtered)
+                    if filtered and has_exact_model and (len(filtered) >= min(2, max_results) or intent.brands or model_nums):
+                        return filtered[:max_results]
         return self.search_products(intent, max_results=max_results, db=db)
 
     def search_products(
@@ -315,7 +368,7 @@ class ProductService:
                 min_floor = self._CATEGORY_MIN_PRICE.get(norm_cat)
                 if min_floor and (not intent.budget or intent.budget >= min_floor):
                     filtered = [p for p in filtered if float(p.get("price") or 0) >= min_floor or float(p.get("price") or 0) == 0]
-        # Supplement with persisted live catalog rows when a narrow live retail query returns few category matches
+        # Supplement with persisted live catalog rows ONLY if they match strict brand/anchor/model criteria
         if len(filtered) < max_results and db is not None:
             from .. import models
             seen_ids = {p["id"] for p in filtered}
@@ -329,52 +382,140 @@ class ProductService:
                 if r.id not in seen_ids
             ]
             if db_candidates:
-                filtered.extend(self._filter_products(effective_intent, db_candidates))
-                filtered.sort(key=lambda x: x.get("_score", 0), reverse=True)
+                db_filtered = self._filter_products(effective_intent, db_candidates)
+                if any(p.get("_model_hits", 0) > 0 for p in filtered):
+                    db_filtered = [p for p in db_filtered if p.get("_model_hits", 0) > 0]
+                if db_filtered:
+                    filtered.extend(db_filtered)
+                    filtered.sort(key=lambda x: x.get("_score", 0), reverse=True)
         return filtered[:max_results]
+
+    def _extract_query_terms(self, intent: IntentSchema) -> tuple[List[str], List[str], List[str]]:
+        """Split budget-stripped query into (anchor_tokens, model_numbers, modifier_tokens)."""
+        q_raw = (intent.corrected_query or intent.raw_query or "").strip().lower()
+        # Strip currency & budget phrases so budget numbers (e.g. 70000) never look like model numbers
+        cleaned = re.sub(r"(?:under|below|within|above|over|upto|budget)?\s*(?:₹|rs\.?|inr)\s*\d[\d,]*(?:\.\d+)?\s*(?:k|lakh|lac)?\b", " ", q_raw, flags=re.I)
+        cleaned = re.sub(r"(?:under|below|within|upto|budget)?\s*\b\d[\d,]*(?:\.\d+)?\s*(?:k|lakh|lac)\b", " ", cleaned, flags=re.I)
+        cleaned = re.sub(r"(?:under|below|within|upto|budget)\s+\d[\d,]*", " ", cleaned, flags=re.I)
+
+        raw_tokens = list(dict.fromkeys(re.findall(r"[a-z0-9]+", cleaned)))
+        anchors: List[str] = []
+        model_numbers: List[str] = []
+        modifiers: List[str] = []
+
+        for tok in raw_tokens:
+            if tok in _STOP_WORDS or tok in self._GENERIC_CATEGORY_WORDS:
+                continue
+            if tok.isdigit():
+                # 1-3 digit model numbers (e.g. 17, 16, 15, 13, 5, 40); ignore long stray prices
+                if 1 <= len(tok) <= 3:
+                    model_numbers.append(tok)
+                continue
+            if tok in self._MODIFIER_TOKENS:
+                modifiers.append(tok)
+                continue
+            if any(ch.isdigit() for ch in tok):
+                # Alphanumeric model codes (e.g. s24, s26, m3, m4, 1000xm5, xm5, k2, 3s)
+                if not re.fullmatch(r"\d+(?:gb|tb|mp|mah|hz|w)", tok):
+                    model_numbers.append(tok)
+                    anchors.append(tok)
+                continue
+            if len(tok) >= 2:
+                anchors.append(tok)
+        return anchors, model_numbers, modifiers
+
+    def _matches_requested_brand(self, intent_brands: List[str], brand_l: str, prod_name_l: str, prod_words: set[str]) -> bool:
+        if not intent_brands:
+            return True
+        for req_b in intent_brands:
+            rb = req_b.lower().strip()
+            if not rb:
+                continue
+            aliases = self._BRAND_ALIASES.get(rb, {rb}) | {rb}
+            if brand_l == rb or any(a in prod_words for a in aliases):
+                return True
+            if len(rb) >= 3 and re.search(rf"\b{re.escape(rb)}\b", f"{brand_l} {prod_name_l}"):
+                return True
+        return False
 
     def _filter_products(
         self, intent: IntentSchema, catalog: List[Dict[str, Any]]
     ) -> List[Dict[str, Any]]:
         results = []
         category = self._normalise_category(intent.category) if intent.category else None
-        q_source = f"{intent.corrected_query or ''} {intent.raw_query or ''}".strip().lower()
-        q_tokens = list(dict.fromkeys(
-            t for t in re.findall(r"[a-z0-9]+", q_source)
-            if len(t) > 2 and t not in _STOP_WORDS and not t.isdigit()
-        ))
+        anchors, model_numbers, modifiers = self._extract_query_terms(intent)
+        # Drop pure brand words from anchors only if we still have non-brand anchors; keep full list for scoring
+        req_brand_tokens = set()
+        for b in (intent.brands or []):
+            req_brand_tokens.add(b.lower())
+            req_brand_tokens |= self._BRAND_ALIASES.get(b.lower(), set())
 
         for product in catalog:
             score = 0.0
             prod_cat = self._normalise_category(product.get("category") or "")
             prod_name_l = (product.get("product_name") or "").lower()
             brand_l = (product.get("brand") or "").lower()
-            prod_blob = f"{prod_name_l} {brand_l} {prod_cat}"
-            prod_words = set(re.findall(r"[a-z0-9]+", prod_blob))
+            name_brand_blob = f"{prod_name_l} {brand_l}"
+            prod_words = set(re.findall(r"[a-z0-9]+", name_brand_blob))
+            prod_compact = re.sub(r"[^a-z0-9]", "", name_brand_blob)
 
-            # Exact + fuzzy query token matching
-            token_hits = 0
-            for tok in q_tokens:
-                if tok in prod_blob:
-                    score += 18
-                    token_hits += 1
-                elif len(tok) >= 4 and any(SequenceMatcher(None, tok, w).ratio() >= 0.76 for w in prod_words if len(w) >= 4):
-                    score += 12
-                    token_hits += 1
-
-            brand_matched = bool(
-                intent.brands
-                and (brand_l in [b.lower() for b in intent.brands] or any(b.lower() in prod_name_l for b in intent.brands))
+            # Strict brand enforcement when user specified or implied a brand (e.g. iPhone -> Apple)
+            brand_matched = bool(intent.brands) and self._matches_requested_brand(
+                intent.brands, brand_l, prod_name_l, prod_words
             )
+            if intent.brands and not brand_matched:
+                continue
+
+            # Exact word / compact-alnum anchor matching (never match category tag substrings like "phone" in "smartphone")
+            anchor_hits = 0
+            for tok in anchors:
+                if tok in prod_words or (len(tok) >= 4 and tok in prod_compact):
+                    score += 24
+                    anchor_hits += 1
+                elif len(tok) >= 5 and any(SequenceMatcher(None, tok, w).ratio() >= 0.82 for w in prod_words if len(w) >= 4):
+                    score += 14
+                    anchor_hits += 1
+
+            # Require anchor token match when query names specific product/line/model terms
+            if anchors and anchor_hits == 0:
+                continue
+
+            # Model number & modifier precision scoring
+            model_hits = 0
+            model_penalty = 0.0
+            for m in model_numbers:
+                if m in prod_words or (len(m) >= 3 and m in prod_compact):
+                    score += 55
+                    model_hits += 1
+                elif m.isdigit() and 10 <= int(m) <= 29:
+                    # Competing generation number (e.g. user asked iPhone 17, item is iPhone 15/16)
+                    if any(w.isdigit() and 10 <= int(w) <= 29 and w != m for w in prod_words):
+                        model_penalty += 45.0
+                elif re.fullmatch(r"s2\d", m):
+                    if any(re.fullmatch(r"s2\d", w) and w != m for w in prod_words):
+                        model_penalty += 35.0
+            score -= model_penalty
+
+            mod_hits = 0
+            for mod in modifiers:
+                if mod in prod_words:
+                    score += 22
+                    mod_hits += 1
+                elif mod in ("pro", "max", "ultra", "mini", "air", "plus"):
+                    score -= 10
+            # Slightly prefer exact variant (e.g. "iPhone 17 Pro" over "iPhone 17 Pro Max" when user didn't ask "Max")
+            for extra_tier in ("max", "ultra", "plus", "mini"):
+                if extra_tier in prod_words and extra_tier not in modifiers:
+                    score -= 6
 
             if category:
                 if prod_cat == "accessories" and category != "accessories":
                     continue
                 if prod_cat == category or (category in prod_name_l and prod_cat in ("electronics", category)):
-                    score += 40
+                    score += 35
                 elif prod_cat == "electronics" and category not in ("laptop", "smartphone", "tablet", "television", "headphones", "smartwatch"):
-                    if token_hits > 0 or brand_matched:
-                        score += 18
+                    if anchor_hits > 0 or brand_matched:
+                        score += 15
                     else:
                         continue
                 else:
@@ -384,8 +525,7 @@ class ProductService:
                 if min_floor and price_val > 0 and (not intent.budget or intent.budget >= min_floor) and price_val < min_floor:
                     continue
             else:
-                # Without a known category, reject completely off-topic items (e.g. refrigerators when searching "jense")
-                if q_tokens and token_hits == 0 and not brand_matched:
+                if (anchors or model_numbers) and anchor_hits == 0 and model_hits == 0 and not brand_matched:
                     continue
                 score += 5
 
@@ -432,13 +572,24 @@ class ProductService:
                 if uc_lower in prod_text:
                     score += 8
 
-            score += (product.get("rating") or 0) * 5
+            score += (product.get("rating") or 0) * 4
             if intent.budget and product.get("price") and product["price"] <= intent.budget:
                 score += 10
 
+            # Normalized 0..100 query relevance score for recommendation_service
+            total_terms = max(1, len(anchors) + len(model_numbers) + len(modifiers) + (1 if intent.brands else 0))
+            matched_terms = anchor_hits + model_hits + mod_hits + (1 if brand_matched else 0)
+            rel_score = min(100.0, max(10.0, (matched_terms / total_terms) * 100.0 - model_penalty))
+
             product_copy = product.copy()
             product_copy["_score"] = score
+            product_copy["_model_hits"] = model_hits
+            product_copy["_relevance_score"] = round(rel_score, 1)
             results.append(product_copy)
+
+        # If exact model-number matches exist (e.g. iPhone 17), drop mismatched older generations (e.g. iPhone 13/15)
+        if model_numbers and any(r.get("_model_hits", 0) > 0 for r in results):
+            results = [r for r in results if r.get("_model_hits", 0) > 0]
 
         results.sort(key=lambda x: x.get("_score", 0), reverse=True)
         return results

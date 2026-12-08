@@ -4,15 +4,41 @@ REQUIRES VERIFICATION: IBM watsonx.ai Lite plan availability and token limits
 depend on your IBM Cloud account. Falls back to demo mode if credentials are
 not configured.
 """
+import os
 import re
+import io
 import json
+import base64
 import logging
 from difflib import get_close_matches
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from typing import Optional
+import httpx
 from ..config import settings, is_service_allowed
 
 logger = logging.getLogger(__name__)
+
+_COMPOUND_PATTERNS = [
+    (re.compile(r"\bi[\s\-]+phone(s)?\b", re.I), r"iphone\1"),
+    (re.compile(r"\bone[\s\-]+plus\b", re.I), "oneplus"),
+    (re.compile(r"\bmac[\s\-]+book\b", re.I), "macbook"),
+    (re.compile(r"\bair[\s\-]+pod(s)?\b", re.I), "airpods"),
+    (re.compile(r"\bthink[\s\-]+pad\b", re.I), "thinkpad"),
+    (re.compile(r"\bidea[\s\-]+pad\b", re.I), "ideapad"),
+    (re.compile(r"\bvivo[\s\-]+book\b", re.I), "vivobook"),
+    (re.compile(r"\bzen[\s\-]+book\b", re.I), "zenbook"),
+    (re.compile(r"\bsmart[\s\-]+watch(es)?\b", re.I), r"smartwatch\1"),
+    (re.compile(r"\bred[\s\-]+mi\b", re.I), "redmi"),
+    (re.compile(r"\breal[\s\-]+me\b", re.I), "realme"),
+    (re.compile(r"\bsam[\s\-]+sung\b", re.I), "samsung"),
+    (re.compile(r"\bplay[\s\-]+station\b", re.I), "playstation"),
+    (re.compile(r"\bpower[\s\-]+bank(s)?\b", re.I), r"powerbank\1"),
+    (re.compile(r"\blap[\s\-]+top(s)?\b", re.I), r"laptop\1"),
+    (re.compile(r"\bhead[\s\-]+phone(s)?\b", re.I), r"headphone\1"),
+    (re.compile(r"\bear[\s\-]+bud(s)?\b", re.I), r"earbud\1"),
+    (re.compile(r"\bear[\s\-]+phone(s)?\b", re.I), r"earphone\1"),
+    (re.compile(r"\bt[\s]+shirt(s)?\b", re.I), r"t-shirt\1"),
+]
 
 _TYPO_MAP = {
     "jense": "jeans", "jeens": "jeans", "jens": "jeans", "jaens": "jeans", "jeanz": "jeans",
@@ -20,7 +46,11 @@ _TYPO_MAP = {
     "jaket": "jacket", "jackets": "jackets", "hoddie": "hoodie", "huddie": "hoodie",
     "leptop": "laptop", "laptp": "laptop", "labtop": "laptop", "lapto": "laptop",
     "fone": "phone", "phne": "phone", "mobail": "mobile", "mobil": "mobile", "smartphne": "smartphone",
-    "hedphone": "headphone", "hedphones": "headphones", "earphne": "earphone", "erbuds": "earbuds",
+    "iphne": "iphone", "iphon": "iphone", "ipone": "iphone", "iphones": "iphone",
+    "samsng": "samsung", "samsang": "samsung", "samgung": "samsung", "sumsung": "samsung",
+    "onepls": "oneplus", "macbok": "macbook", "mackbook": "macbook",
+    "hedphone": "headphone", "hedphones": "headphones", "headfone": "headphone",
+    "earphne": "earphone", "erbuds": "earbuds", "airpod": "airpods", "earpod": "earbuds",
     "shose": "shoes", "shooes": "shoes", "shoez": "shoes", "sneekers": "sneakers", "snikers": "sneakers",
     "wach": "watch", "smartwach": "smartwatch", "camra": "camera", "cemera": "camera",
     "friz": "fridge", "refregerator": "refrigerator", "refridgerator": "refrigerator",
@@ -29,7 +59,7 @@ _TYPO_MAP = {
 }
 
 _SHOPPING_VOCAB = sorted(set(_TYPO_MAP.values()) | {
-    "laptop", "laptops", "notebook", "macbook", "thinkpad", "ideapad", "vivobook", "inspiron",
+    "laptop", "laptops", "notebook", "macbook", "thinkpad", "ideapad", "vivobook", "inspiron", "zenbook",
     "smartphone", "smartphones", "mobile", "mobiles", "phone", "phones", "iphone", "galaxy",
     "oneplus", "redmi", "xiaomi", "realme", "vivo", "oppo", "motorola", "pixel", "nothing", "poco", "iqoo",
     "headphones", "headphone", "earphones", "earphone", "earbuds", "airpods", "headset", "neckband",
@@ -44,6 +74,7 @@ _SHOPPING_VOCAB = sorted(set(_TYPO_MAP.values()) | {
     "speaker", "soundbar", "monitor", "keyboard", "mouse", "charger", "backpack", "bag", "wallet",
     "zara", "nike", "adidas", "puma", "reebok", "skechers", "bata", "woodland", "levis", "snitch",
     "apple", "dell", "lenovo", "asus", "acer", "samsung", "sony", "boat", "fossil", "casio", "titan",
+    "bose", "sennheiser", "marshall", "logitech", "keychron", "garmin", "amazfit", "google",
     "canon", "nikon", "philips", "dyson", "whirlpool", "godrej", "under", "below", "budget", "gaming",
 })
 
@@ -56,11 +87,18 @@ _NON_CORRECT_WORDS = {
 
 
 def correct_shopping_query(query: str) -> tuple[str, bool]:
-    """Fast (<1ms) typo correction for common shopping terms and brands."""
+    """Fast (<1ms) compound-word normalization and typo correction for shopping queries."""
     if not query:
         return "", False
-    tokens = re.findall(r"[A-Za-z0-9\-\+&']+|[^\w\s]+|\s+", query)
+    normalized = query.strip()
     changed = False
+    for pattern, repl in _COMPOUND_PATTERNS:
+        new_norm = pattern.sub(repl, normalized)
+        if new_norm != normalized:
+            normalized = new_norm
+            changed = True
+
+    tokens = re.findall(r"[A-Za-z0-9\-\+&']+|[^\w\s]+|\s+", normalized)
     out = []
     vocab_set = set(_SHOPPING_VOCAB)
     for tok in tokens:
@@ -105,10 +143,16 @@ class WatsonxService:
     }
     _USE_CASE_SPEC_KEYS = {"purpose", "use_case", "usecase", "usage", "intended_use"}
 
+    _VISION_MODELS = (
+        "meta-llama/llama-4-maverick-17b-128e-instruct-fp8",
+        "mistralai/mistral-small-3-1-24b-instruct-2503",
+    )
+
     def __init__(self):
         self.client = None
         self.demo_mode = True
         self._model_cache = {}
+        self._authenticator = None
         self._initialize()
 
     def _initialize(self):
@@ -250,20 +294,26 @@ class WatsonxService:
             "sustainability_preference": False, "raw_query": query,
             "corrected_query": corrected if was_corrected else None,
         }
-        # Category — order matters: more specific before generic
-        if any(w in ql for w in ["laptop", "notebook", "macbook", "thinkpad", "ideapad", "vivobook", "pavilion"]):
-            intent["category"] = "laptop"
-        elif any(w in ql for w in ["headphone", "earphone", "earbud", "earbuds", "airpods", "headset", "neckband"]):
+        # Category — order matters: accessories/audio before device names (so "iPhone 17 Pro case" -> accessories)
+        has_earbud_cue = any(w in ql for w in ["headphone", "earphone", "earbud", "earbuds", "airpods", "headset", "neckband", "tws", "wh-1000", "wh1000", "xm4", "xm5", "quietcomfort"])
+        accessory_pattern = r"\b(?:backpack|laptop bag|charger|adapter|powerbank|power bank|keyboard|mouse|speaker|soundbar|monitor|webcam|tempered glass|screen protector|screen guard|back cover|phone case|magsafe case|bumper case|watch strap|sleeve|cable)\b"
+        if has_earbud_cue:
             intent["category"] = "headphones"
-        elif any(w in ql for w in ["smartphone", "mobile phone", "iphone", "galaxy s", "oneplus", "5g phone"]):
+        elif re.search(accessory_pattern, ql) or (
+            re.search(r"\b(?:case|cover)\b", ql) and not re.search(r"\b(?:suitcase|briefcase)\b", ql)
+        ):
+            intent["category"] = "accessories"
+        elif any(w in ql for w in ["laptop", "notebook", "macbook", "thinkpad", "ideapad", "vivobook", "pavilion", "zenbook", "inspiron", "victus", "omnibook", "chromebook"]):
+            intent["category"] = "laptop"
+        elif any(w in ql for w in ["smartphone", "mobile phone", "iphone", "galaxy s", "galaxy z", "galaxy a", "galaxy m", "oneplus", "redmi", "poco", "iqoo", "pixel", "nothing phone", "5g phone"]):
             intent["category"] = "smartphone"
-        elif any(w in ql for w in ["phone", "mobile"]) and not any(w in ql for w in ["headphone", "earphone"]):
+        elif re.search(r"\b(?:phone|mobile)\b", ql) and not has_earbud_cue:
             intent["category"] = "smartphone"
         elif any(w in ql for w in ["tablet", "ipad"]):
             intent["category"] = "tablet"
         elif any(w in ql for w in ["tv", "television", "qled", "oled tv", "smart tv"]):
             intent["category"] = "television"
-        elif any(w in ql for w in ["shoe", "sneaker", "footwear", "running shoe", "sandal", "loafer", "boot"]):
+        elif any(w in ql for w in ["shoe", "sneaker", "footwear", "running shoe", "sandal", "loafer", "boot"]) and not re.search(r"\bshoe\s*(?:rack|stand|polish|box|dryer|dehumidifier)\b", ql):
             intent["category"] = "footwear"
         elif any(w in ql for w in ["smartwatch", "watch"]):
             intent["category"] = "smartwatch"
@@ -277,23 +327,36 @@ class WatsonxService:
             intent["category"] = "beauty"
         elif re.search(r"\b(?:washing machine|refrigerator|fridge|freezer|microwave|air conditioner|air fryer|water purifier|vacuum|mixer|grinder|geyser)\b", ql):
             intent["category"] = "home_appliance"
-        elif re.search(r"\b(?:backpack|laptop bag|charger|adapter|powerbank|power bank|keyboard|mouse|speaker|soundbar|monitor|webcam)\b", ql):
-            intent["category"] = "accessories"
         # Brands
         brand_map = {
-            "apple": "Apple", "macbook": "Apple", "iphone": "Apple", "ipad": "Apple",
-            "dell": "Dell", "hp": "HP", "lenovo": "Lenovo", "asus": "ASUS",
-            "acer": "Acer", "msi": "MSI", "samsung": "Samsung", "oneplus": "OnePlus",
-            "realme": "Realme", "redmi": "Xiaomi", "xiaomi": "Xiaomi",
-            "vivo": "Vivo", "iqoo": "iQOO", "motorola": "Motorola", "nothing": "Nothing",
-            "sony": "Sony", "jbl": "JBL", "boat": "boAt", "lg": "LG", "nike": "Nike", "adidas": "Adidas",
+            "apple": "Apple", "macbook": "Apple", "iphone": "Apple", "ipad": "Apple", "airpods": "Apple", "imac": "Apple",
+            "google": "Google", "pixel": "Google",
+            "dell": "Dell", "xps": "Dell", "inspiron": "Dell", "alienware": "Dell",
+            "hp": "HP", "pavilion": "HP", "victus": "HP", "spectre": "HP", "envy": "HP", "omnibook": "HP",
+            "lenovo": "Lenovo", "thinkpad": "Lenovo", "ideapad": "Lenovo", "legion": "Lenovo",
+            "asus": "ASUS", "vivobook": "ASUS", "zenbook": "ASUS", "rog": "ASUS",
+            "acer": "Acer", "aspire": "Acer", "nitro": "Acer", "predator": "Acer",
+            "msi": "MSI",
+            "samsung": "Samsung", "galaxy": "Samsung",
+            "oneplus": "OnePlus", "nord": "OnePlus",
+            "realme": "Realme",
+            "redmi": "Xiaomi", "xiaomi": "Xiaomi", "poco": "Xiaomi",
+            "vivo": "Vivo", "oppo": "Oppo", "iqoo": "iQOO",
+            "motorola": "Motorola", "moto": "Motorola",
+            "nothing": "Nothing", "cmf": "Nothing",
+            "sony": "Sony", "bravia": "Sony", "playstation": "Sony", "ps5": "Sony",
+            "bose": "Bose", "sennheiser": "Sennheiser", "marshall": "Marshall",
+            "jbl": "JBL", "boat": "boAt", "airdopes": "boAt",
+            "noise": "Noise", "fire-boltt": "Fire-Boltt", "amazfit": "Amazfit", "garmin": "Garmin",
+            "lg": "LG", "nike": "Nike", "adidas": "Adidas",
             "zara": "Zara", "h&m": "H&M", "levis": "Levi's", "levi's": "Levi's",
             "puma": "Puma", "reebok": "Reebok", "skechers": "Skechers", "bata": "Bata",
             "woodland": "Woodland", "allen solly": "Allen Solly", "peter england": "Peter England",
             "us polo": "U.S. Polo Assn.", "wrangler": "Wrangler", "pepe jeans": "Pepe Jeans",
             "jack & jones": "Jack & Jones", "mufti": "Mufti", "roadster": "Roadster",
             "hrx": "HRX", "wrogn": "Wrogn", "fossil": "Fossil", "casio": "Casio", "titan": "Titan",
-            "canon": "Canon", "nikon": "Nikon", "philips": "Philips", "dyson": "Dyson",
+            "canon": "Canon", "nikon": "Nikon", "gopro": "GoPro",
+            "philips": "Philips", "dyson": "Dyson", "logitech": "Logitech", "keychron": "Keychron",
         }
         detected_brands = []
         for kw, bname in brand_map.items():
@@ -426,57 +489,186 @@ class WatsonxService:
 
     # ── Image analysis ─────────────────────────────────────────────────────────
 
+    def _get_iam_token(self) -> Optional[str]:
+        if not settings.IBM_WATSONX_API_KEY:
+            return None
+        try:
+            if self._authenticator is None:
+                from ibm_cloud_sdk_core.authenticators import IAMAuthenticator
+                self._authenticator = IAMAuthenticator(settings.IBM_WATSONX_API_KEY)
+            return self._authenticator.token_manager.get_token()
+        except Exception as exc:
+            logger.warning("IAM token fetch failed: %s", exc)
+            return None
+
+    @staticmethod
+    def _prepare_image_b64(image_bytes: bytes) -> str:
+        """Validate, normalize to RGB, resize <=1024px, and return JPEG base64."""
+        from PIL import Image
+        with Image.open(io.BytesIO(image_bytes)) as raw_img:
+            raw_img.load()
+            if raw_img.mode in ("RGBA", "LA", "P"):
+                rgba = raw_img.convert("RGBA")
+                bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.split()[3])
+                img = bg
+            else:
+                img = raw_img.convert("RGB")
+            max_dim = 1024
+            if max(img.size) > max_dim:
+                img.thumbnail((max_dim, max_dim))
+            out = io.BytesIO()
+            img.save(out, format="JPEG", quality=88)
+            return base64.b64encode(out.getvalue()).decode("ascii")
+
+    def _call_vision_model(self, image_b64: str, description: Optional[str] = None) -> Optional[dict]:
+        """Identify the exact product in an image via watsonx.ai multimodal chat API."""
+        token = self._get_iam_token()
+        if not token or not settings.IBM_WATSONX_PROJECT_ID:
+            return None
+
+        hint_line = f"User hint (optional): {description.strip()}\n" if description and description.strip() else ""
+        prompt = (
+            "You are a visual product recognition engine for an Indian e-commerce shopping assistant.\n"
+            "Look carefully at the uploaded image (camera bump/plateau shape, color finish, logo, design, labels, silhouette, packaging, visible text).\n"
+            "Note modern 2025-2026 flagship cues: e.g., iPhone 17 Pro / Pro Max has a wide full-width horizontal rear camera plateau (including Cosmic Orange / Deep Blue / Silver), whereas iPhone 15/16 Pro has a smaller square corner bump.\n"
+            f"{hint_line}"
+            "Identify the exact product shown as specifically as possible.\n"
+            "Return ONLY a single valid JSON object with these keys:\n"
+            '- "product_name": exact brand and model name (e.g. "Apple iPhone 17 Pro", "Samsung Galaxy S24 Ultra", "Sony WH-1000XM5", "Nike Air Force 1", "Apple MacBook Air M3")\n'
+            '- "brand": brand name string or null\n'
+            '- "category": one of ["smartphone","laptop","headphones","smartwatch","tablet","television","camera","gaming","footwear","clothing","beauty","home_appliance","books","accessories"]\n'
+            '- "search_query": concise 3-6 word retail search query to find this exact product\n'
+            '- "confidence": float 0.0 to 1.0 (use < 0.35 if blurry, blank, or not a retail product)\n\n'
+            "JSON:"
+        )
+        headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        endpoint = f"{settings.IBM_WATSONX_URL.rstrip('/')}/ml/v1/text/chat?version=2024-03-14"
+
+        for model_id in self._VISION_MODELS:
+            payload = {
+                "model_id": model_id,
+                "project_id": settings.IBM_WATSONX_PROJECT_ID,
+                "messages": [{
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"}},
+                    ],
+                }],
+                "max_tokens": 180,
+                "temperature": 0.0,
+            }
+            try:
+                resp = httpx.post(endpoint, headers=headers, json=payload, timeout=12.0)
+                if resp.status_code != 200:
+                    logger.warning("Vision model %s returned %s: %s", model_id, resp.status_code, resp.text[:200])
+                    continue
+                choices = resp.json().get("choices") or []
+                content = ((choices[0].get("message") or {}).get("content") or "") if choices else ""
+                parsed = self._extract_first_json(content)
+                if parsed and parsed.get("search_query"):
+                    return parsed
+            except Exception as exc:
+                logger.warning("Vision model %s call failed: %s", model_id, exc)
+        return None
+
+    @staticmethod
+    def _clean_filename_hint(filename: Optional[str]) -> str:
+        if not filename:
+            return ""
+        stem = os.path.splitext(os.path.basename(filename))[0]
+        # Strip camera/screenshot boilerplate prefixes & pure timestamps/hashes
+        cleaned = re.sub(r"\b(?:img|dsc|pxl|screenshot|whatsapp|image|photo|download|unnamed|file|snap|pic)\b", " ", stem, flags=re.I)
+        cleaned = re.sub(r"[_\-\.]+", " ", cleaned)
+        cleaned = re.sub(r"\b\d{6,}\b", " ", cleaned)
+        return re.sub(r"\s+", " ", cleaned).strip()
+
     def analyze_image(
         self,
         description: Optional[str] = None,
         image_bytes: Optional[bytes] = None,
         filename: Optional[str] = None,
     ) -> dict:
-        """Analyse an uploaded product image (with Pillow validation + filename/description cues)."""
+        """Analyse an uploaded product image using Vision AI + optional text/filename cues."""
+        image_b64: Optional[str] = None
         if image_bytes is not None:
             try:
-                import io
-                from PIL import Image
-                with Image.open(io.BytesIO(image_bytes)) as img:
-                    img.verify()
+                image_b64 = self._prepare_image_b64(image_bytes)
             except Exception as exc:
                 logger.warning("Invalid uploaded image: %s", exc)
-                return {"confidence": 0.1, "suggested_query": "", "category": None}
+                return {"confidence": 0.1, "suggested_query": "", "category": None, "brand": None}
 
-        hints = f"{description or ''} {filename or ''}".strip().lower()
-        # Infer category/product clues from description or filename
-        cue_map = [
-            (["macbook", "apple laptop"], "Apple MacBook Pro M3 Pro laptop"),
-            (["xps", "dell"], "Dell XPS 15 laptop"),
-            (["thinkpad", "lenovo", "ideapad"], "Lenovo laptop 16GB RAM"),
-            (["rog", "zephyrus", "asus", "vivobook"], "ASUS laptop"),
-            (["spectre", "hp"], "HP laptop"),
-            (["acer", "aspire"], "Acer laptop"),
-            (["laptop", "notebook"], "Best laptop under 70000 with 16GB RAM"),
-            (["sony", "wh-1000", "anc", "headphone", "earbud", "earphone"], "Sony WH-1000XM5 headphones"),
-            (["iphone", "ios"], "iPhone 15 Pro smartphone"),
-            (["galaxy", "s24"], "Samsung Galaxy S24 Ultra smartphone"),
-            (["oneplus"], "OnePlus 12 smartphone"),
-            (["smartphone", "phone", "mobile"], "Best smartphone"),
-            (["qled", "tv", "television", "4k"], "Samsung 65 QLED 4K television"),
-        ]
-        suggested = None
-        for kws, query_text in cue_map:
-            if any(kw in hints for kw in kws):
-                suggested = query_text
-                break
+        # Layer 1: Real multimodal Vision AI on the actual image pixels
+        if not self.demo_mode and image_b64:
+            vision = self._call_vision_model(image_b64, description=description)
+            if vision:
+                conf = float(vision.get("confidence") or 0.85)
+                raw_sq = str(vision.get("search_query") or vision.get("product_name") or "").strip()
+                norm_sq, _ = correct_shopping_query(raw_sq)
+                suggested_q = norm_sq or raw_sq
+                brand = vision.get("brand")
+                cat = vision.get("category")
+                if isinstance(cat, str) and cat.strip():
+                    cat = self._CATEGORY_MAP.get(cat.lower().strip(), cat.lower().strip())
+                else:
+                    cat = None
+                generic_bad = {"product", "electronics", "item", "unknown", "best laptop and electronics"}
+                if suggested_q and suggested_q.lower() not in generic_bad and conf >= 0.4:
+                    return {
+                        "confidence": min(0.99, max(0.4, conf)),
+                        "suggested_query": suggested_q,
+                        "product_name": str(vision.get("product_name") or suggested_q),
+                        "brand": str(brand).strip() if brand else None,
+                        "category": cat,
+                        "vision_used": True,
+                        "hints": f"{description or ''} {filename or ''}".strip().lower(),
+                    }
+                if conf < 0.4:
+                    return {
+                        "confidence": conf,
+                        "suggested_query": "",
+                        "brand": None,
+                        "category": None,
+                        "vision_used": True,
+                    }
 
-        if not suggested:
-            if description and len(description.strip()) >= 3:
-                suggested = description.strip()
-            else:
-                # Generic valid product image fallback
-                suggested = "Best laptop and electronics"
+        # Layer 2: Offline / demo_mode / Vision-API fallback using description + meaningful filename tokens
+        desc_clean = (description or "").strip()
+        file_hint = self._clean_filename_hint(filename)
+        combined = f"{desc_clean} {file_hint}".strip()
+        norm_combined, _ = correct_shopping_query(combined)
+        probe = (norm_combined or combined).strip()
+
+        if probe:
+            intent_probe = self._demo_intent(probe)
+            if desc_clean and len(desc_clean) >= 3:
+                norm_desc, _ = correct_shopping_query(desc_clean)
+                return {
+                    "confidence": 0.85,
+                    "suggested_query": norm_desc or desc_clean,
+                    "brand": (intent_probe.get("brands") or [None])[0],
+                    "category": intent_probe.get("category"),
+                    "vision_used": False,
+                    "hints": probe.lower(),
+                }
+            if intent_probe.get("brands") or intent_probe.get("category"):
+                return {
+                    "confidence": 0.78,
+                    "suggested_query": probe,
+                    "brand": (intent_probe.get("brands") or [None])[0],
+                    "category": intent_probe.get("category"),
+                    "vision_used": False,
+                    "hints": probe.lower(),
+                }
 
         return {
-            "confidence": 0.85,
-            "suggested_query": suggested,
-            "hints": hints,
+            "confidence": 0.25,
+            "suggested_query": "",
+            "brand": None,
+            "category": None,
+            "vision_used": False,
+            "hints": combined.lower(),
         }
 
     # ── Chat ───────────────────────────────────────────────────────────────────
