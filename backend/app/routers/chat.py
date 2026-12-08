@@ -221,11 +221,15 @@ async def chat(
             })
 
         spec_summary = ", ".join(f"{k}={v}" for k, v in clean_specs.items()) or "Standard specs"
-        disc_txt = f", Discount {p.get('discount', 0):.0f}%" if p.get("discount") else ""
+        disc_txt = f", Discount {float(p.get('discount') or 0):.0f}%" if p.get("discount") else ""
+        p_price = float(p.get("price") or 0)
+        p_low = float(lowest_price or p_price)
+        p_rat = float(p.get("rating") or 0)
+        p_trust = float(p.get("review_trust_score") or 75)
         catalog_lines.append(
-            f"- {p['product_name']} ({p.get('brand', '')}): Listed ₹{p['price']:,.0f}{disc_txt}, "
-            f"Best Store {best_store} at ₹{lowest_price:,.0f}, Rating {p['rating']}/5 ({p.get('review_count', 0)} reviews), "
-            f"Review Trust {p['review_trust_score']:.0f}/100, Verdict {buy_verdict.value} ({buy_reason}), Specs [{spec_summary}]"
+            f"- {p['product_name']} ({p.get('brand', '')}): Listed ₹{p_price:,.0f}{disc_txt}, "
+            f"Best Store {best_store} at ₹{p_low:,.0f}, Rating {p_rat}/5 ({p.get('review_count', 0)} reviews), "
+            f"Review Trust {p_trust:.0f}/100, Verdict {buy_verdict.value} ({buy_reason}), Specs [{spec_summary}]"
         )
 
     context["budget"] = intent_obj.budget

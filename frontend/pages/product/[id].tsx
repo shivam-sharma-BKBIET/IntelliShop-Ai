@@ -74,22 +74,31 @@ export default function ProductDetail() {
 
   useEffect(() => {
     if (!id) return;
+    let active = true;
     setLoading(true);
-    Promise.allSettled([
-      getProduct(id), getPriceIntelligence(id), getReviewAnalysis(id),
-      getSustainability(id), getTrend(id), getStorePrices(id),
-    ]).then(([pRes, priceRes, reviewRes, sustainRes, trendRes, storesRes]) => {
-      if (pRes.status === 'fulfilled') {
-        setProduct(pRes.value);
-      } else {
+    getProduct(id)
+      .then((p) => {
+        if (!active) return;
+        setProduct(p);
+        setLoading(false);
+        Promise.allSettled([
+          getPriceIntelligence(id), getReviewAnalysis(id),
+          getSustainability(id), getTrend(id), getStorePrices(id),
+        ]).then(([priceRes, reviewRes, sustainRes, trendRes, storesRes]) => {
+          if (!active) return;
+          setPriceData(priceRes.status === 'fulfilled' ? priceRes.value : null);
+          setReviewData(reviewRes.status === 'fulfilled' ? reviewRes.value : null);
+          setSustainData(sustainRes.status === 'fulfilled' ? sustainRes.value : null);
+          setTrendData(trendRes.status === 'fulfilled' ? trendRes.value : null);
+          setStoreData(storesRes.status === 'fulfilled' ? storesRes.value : null);
+        });
+      })
+      .catch(() => {
+        if (!active) return;
         setProduct(null);
-      }
-      setPriceData(priceRes.status === 'fulfilled' ? priceRes.value : null);
-      setReviewData(reviewRes.status === 'fulfilled' ? reviewRes.value : null);
-      setSustainData(sustainRes.status === 'fulfilled' ? sustainRes.value : null);
-      setTrendData(trendRes.status === 'fulfilled' ? trendRes.value : null);
-      setStoreData(storesRes.status === 'fulfilled' ? storesRes.value : null);
-    }).finally(() => setLoading(false));
+        setLoading(false);
+      });
+    return () => { active = false; };
   }, [id]);
 
   if (loading) {

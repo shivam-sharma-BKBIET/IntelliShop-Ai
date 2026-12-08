@@ -20,24 +20,23 @@ const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
-async function withColdRetry<T>(fn: () => Promise<T>): Promise<T> {
-  try {
-    return await fn();
-  } catch (err: unknown) {
-    const status = (err as { response?: { status?: number } })?.response?.status;
-    if (!status || status >= 502) {
-      await new Promise((r) => setTimeout(r, 1200));
-      return await fn();
-    }
-    throw err;
-  }
-}
-
-// Clear stale token automatically so every endpoint remains open for everyone
+// Clear stale token automatically and retry once on transient cold-start 502/503/504/network errors
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (typeof window !== 'undefined' && error?.response?.status === 401) {
+  async (error) => {
+    const cfg = error?.config as (Record<string, unknown> & { method?: string; url?: string; _retried?: boolean }) | undefined;
+    const status = error?.response?.status as number | undefined;
+    const method = (cfg?.method || '').toLowerCase();
+    const url = cfg?.url || '';
+    const isSafeRead =
+      method === 'get' ||
+      ['/api/recommend', '/api/search', '/api/compare', '/api/chat'].some((p) => url.startsWith(p));
+    if (cfg && !cfg._retried && isSafeRead && (!status || status >= 502)) {
+      cfg._retried = true;
+      await new Promise((r) => setTimeout(r, 1200));
+      return api.request(cfg);
+    }
+    if (typeof window !== 'undefined' && status === 401) {
       localStorage.removeItem('intellishop_token');
     }
     return Promise.reject(error);
@@ -46,18 +45,14 @@ api.interceptors.response.use(
 
 // Search products by text
 export async function searchProducts(query: string, filters?: Record<string, unknown>, maxResults = 10) {
-  return withColdRetry(async () => {
-    const { data } = await api.post('/api/search', { query, filters, max_results: maxResults });
-    return data;
-  });
+  const { data } = await api.post('/api/search', { query, filters, max_results: maxResults });
+  return data;
 }
 
 // Get recommendations
 export async function getRecommendations(query: string, preferences?: Record<string, unknown>, maxResults = 5) {
-  return withColdRetry(async () => {
-    const { data } = await api.post('/api/recommend', { query, preferences, max_results: maxResults });
-    return data;
-  });
+  const { data } = await api.post('/api/recommend', { query, preferences, max_results: maxResults });
+  return data;
 }
 
 // Compare products

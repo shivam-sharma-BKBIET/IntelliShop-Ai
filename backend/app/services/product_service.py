@@ -5,6 +5,7 @@ from Indian e-commerce platforms via live_store_service and persists them in SQL
 import uuid
 import re
 import logging
+import threading
 from difflib import SequenceMatcher
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone
@@ -94,21 +95,25 @@ class ProductService:
     def _normalise_category(self, raw: str) -> str:
         return self._CATEGORY_MAP.get(raw.lower().strip(), raw.lower().strip())
 
+    _warmup_lock = threading.Lock()
+
     def warm_live_catalog_if_empty(self, db) -> None:
         """Populate SQLite with initial live retail products on first run if empty."""
         from .. import models
-        existing_count = db.query(models.Product).count()
-        if existing_count > 0:
+        if db.query(models.Product).count() > 0:
             return
-        try:
-            live_items: List[Dict[str, Any]] = []
-            for seed_q in ("smartphone 5G", "laptop 16GB"):
-                live_items.extend(search_all_live_stores(seed_q, limit_per_store=3))
-            if live_items:
-                self._enrich_and_persist_products(live_items, IntentSchema(raw_query="trending"), db=db)
-                logger.info("Warmed SQLite catalog with %d live retail products", len(live_items))
-        except Exception as exc:
-            logger.warning("Initial live catalog warm-up skipped: %s", exc)
+        with self._warmup_lock:
+            if db.query(models.Product).count() > 0:
+                return
+            try:
+                live_items: List[Dict[str, Any]] = []
+                for seed_q in ("smartphone 5G", "laptop 16GB"):
+                    live_items.extend(search_all_live_stores(seed_q, limit_per_store=3))
+                if live_items:
+                    self._enrich_and_persist_products(live_items, IntentSchema(raw_query="trending"), db=db)
+                    logger.info("Warmed SQLite catalog with %d live retail products", len(live_items))
+            except Exception as exc:
+                logger.warning("Initial live catalog warm-up skipped: %s", exc)
 
     def _compute_live_metrics(self, product: Dict[str, Any], intent: IntentSchema) -> Dict[str, Any]:
         rating = float(product.get("rating") or 4.0)
