@@ -147,21 +147,47 @@ async def voice_search(
 
 
 @router.get("/search/suggest", response_model=list[str])
-async def get_suggestions(q: str = Query(..., min_length=1, max_length=100)):
+async def get_suggestions(q: str = Query(..., min_length=1, max_length=100), db: Session = Depends(get_db)):
+    from .. import models
+    q_clean = q.strip()
+    q_lower = q_clean.lower()
     suggestions = [
         "Best laptop under ₹70,000 for AI/ML",
-        "iPhone 15 Pro review",
-        "Samsung Galaxy S24 Ultra vs OnePlus 12",
-        "Noise-cancelling headphones under ₹30,000",
-        "Gaming laptop with RTX 4060",
-        "MacBook Pro M3 Pro for video editing",
-        "Best budget smartphone 2024",
+        "Apple iPhone 17 Pro",
+        "Samsung Galaxy S26 Ultra",
+        "Sony WH-1000XM5 headphones",
+        "Nike running shoes",
+        "MacBook Air M5",
+        "OnePlus 13 5G smartphone",
         "4K QLED TV under ₹1 lakh",
         "Sustainable electronics",
         "Best value laptop for students",
     ]
-    q_lower = q.lower()
-    return [s for s in suggestions if q_lower in s.lower()][:5]
+    out: list[str] = []
+    seen: set[str] = set()
+    # Live SQLite product name suggestions first
+    if db is not None:
+        rows = (
+            db.query(models.Product.product_name)
+            .filter(models.Product.product_name.ilike(f"%{q_clean}%"))
+            .order_by(models.Product.last_updated.desc())
+            .limit(8)
+            .all()
+        )
+        for (name,) in rows:
+            short = " ".join((name or "").split()[:6])
+            if short and short.lower() not in seen:
+                seen.add(short.lower())
+                out.append(short)
+                if len(out) >= 5:
+                    return out
+    for s in suggestions:
+        if q_lower in s.lower() and s.lower() not in seen:
+            seen.add(s.lower())
+            out.append(s)
+            if len(out) >= 5:
+                break
+    return out[:5]
 
 
 @router.get("/trends", response_model=list[dict])

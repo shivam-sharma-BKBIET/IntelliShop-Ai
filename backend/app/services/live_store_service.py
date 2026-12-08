@@ -123,24 +123,28 @@ _ACCESSORY_RE = re.compile(
     r"\b(?:backpack|laptop bags?|tote|satchel|handbag|briefcase|sleeve|covers?|cases?|"
     r"back cover|flip cover|bumper case|magsafe case|mag-safe case|screen protector|screen guard|"
     r"tempered glass|lens protector|charger|adapter|cooling pad|laptop stand|phone stand|watch strap|"
-    r"watch band|cable|pendrive|flash drive|vinyl|sticker|skin|screwdriver|tool kit|cleaning kit|"
+    r"watch band|cable|pendrive|flash drive|memory card|sd card|microsd|external ssd|hard drive|hdd|"
+    r"router|tripod|gimbal|ring light|apple pencil|stylus|surge protector|smart plug|"
+    r"vinyl|sticker|skin|screwdriver|tool kit|cleaning kit|"
     r"converter|powerbank|power bank|desk|study table|usb hub|webcam|mouse|keyboard|selfie|"
     r"speaker|soundbar|shoe rack|shoe stand|shoe polish|shoe bag|shoe dryer|shoe dehumidifier)\b"
 )
 _HEADPHONE_RE = re.compile(
     r"\b(?:headphone|headphones|earbud|earbuds|earphone|earphones|airpod|airpods|wh-1000\w*|"
-    r"airdopes|neckband|headset|true wireless|tws)\b"
+    r"wh-ch\d+\w*|wf-1000\w*|wf-\w+|airdopes|neckband|headset|true wireless|tws|quietcomfort|rockerz)\b"
 )
 _WATCH_RE = re.compile(r"\b(?:smartwatch|smartwatches|smart watch|fitness band|wrist watch|analog watch|digital watch|watch)\b")
 _TABLET_RE = re.compile(r"\b(?:ipad|tablet|tablets)\b")
 _TV_RE = re.compile(r"\b(?:qled|oled tv|smart tv|television|4k tv|led tv)\b")
 _LAPTOP_RE = re.compile(
-    r"\b(?:laptop|laptops|notebook|macbook|thinkpad|ideapad|vivobook|zenbook|inspiron|"
-    r"pavilion|victus|omnibook|surface pro|chromebook)\b"
+    r"\b(?:laptop|laptops|notebook|macbook|thinkpad|ideapad|vivobook|zenbook|expertbook|inspiron|"
+    r"pavilion|victus|omnibook|elitebook|probook|envy|spectre|latitude|vostro|alienware|"
+    r"yoga|legion|loq|nitro|predator|swift|katana|cyborg|lg gram|galaxy book|surface pro|chromebook)\b"
 )
 _PHONE_RE = re.compile(
     r"\b(?:iphone|smartphone|smartphones|mobile phone|galaxy [szmaf]\w*|oneplus|redmi|realme|"
-    r"iqoo|poco|vivo|oppo|motorola|pixel|nothing phone|cmf phone|5g mobile|5g phone)\b"
+    r"iqoo|poco|vivo|oppo|motorola|moto g\w*|moto edge\w*|razr|pixel|nothing phone|cmf phone|"
+    r"xperia|honor|tecno|infinix|lava|nokia|redmagic|rog phone|5g mobile|5g phone)\b"
 )
 _APPLIANCE_RE = re.compile(
     r"\b(?:washing machine|water purifier|induction|refrigerator|microwave|air conditioner|vacuum|air fryer)\b"
@@ -197,6 +201,44 @@ def _guess_category(name: str, fallback_cat: Optional[str] = None) -> str:
     return fallback_cat or "electronics"
 
 
+_NOISE_BRAND_TOKENS = {
+    "by", "new", "original", "portable", "wireless", "smart", "semi", "automatic",
+    "men", "men's", "mens", "women", "women's", "womens", "unisex", "pack", "set",
+    "combo", "all", "latest", "mini", "best", "top", "pro",
+}
+
+_KNOWN_BRAND_CUES = [
+    ("apple", "Apple"), ("iphone", "Apple"), ("macbook", "Apple"), ("ipad", "Apple"), ("airpods", "Apple"),
+    ("samsung", "Samsung"), ("galaxy", "Samsung"),
+    ("oneplus", "OnePlus"), ("sony", "Sony"), ("lg", "LG"), ("lenovo", "Lenovo"),
+    ("thinkpad", "Lenovo"), ("ideapad", "Lenovo"), ("dell", "Dell"), ("inspiron", "Dell"),
+    ("hp", "HP"), ("pavilion", "HP"), ("victus", "HP"), ("asus", "ASUS"), ("vivobook", "ASUS"),
+    ("zenbook", "ASUS"), ("acer", "Acer"), ("msi", "MSI"), ("xiaomi", "Xiaomi"),
+    ("redmi", "Xiaomi"), ("poco", "Xiaomi"), ("realme", "Realme"), ("vivo", "Vivo"),
+    ("oppo", "Oppo"), ("iqoo", "iQOO"), ("motorola", "Motorola"), ("nothing", "Nothing"),
+    ("google", "Google"), ("pixel", "Google"), ("nike", "Nike"), ("adidas", "Adidas"),
+    ("puma", "Puma"), ("reebok", "Reebok"), ("skechers", "Skechers"), ("levi's", "Levi's"),
+    ("levis", "Levi's"), ("zara", "Zara"), ("jbl", "JBL"), ("boat", "boAt"), ("bose", "Bose"),
+    ("sennheiser", "Sennheiser"), ("dyson", "Dyson"), ("philips", "Philips"), ("canon", "Canon"),
+    ("nikon", "Nikon"), ("logitech", "Logitech"), ("keychron", "Keychron"), ("whirlpool", "Whirlpool"),
+]
+
+
+def _infer_brand(name: str, raw_brand: Optional[str] = None) -> str:
+    """Resolve clean brand name, avoiding garbage prefixes like '2026', 'By', or 'Portable'."""
+    rb = _clean_text(raw_brand)
+    nl = _clean_text(name).lower()
+    if rb and rb.lower() not in _NOISE_BRAND_TOKENS and not rb.isdigit() and len(rb) >= 2:
+        return rb
+    for kw, canonical in _KNOWN_BRAND_CUES:
+        if re.search(rf"\b{re.escape(kw)}\b", nl):
+            return canonical
+    first = _clean_text(name).split()[0] if _clean_text(name) else ""
+    if first and first.lower() not in _NOISE_BRAND_TOKENS and not first.isdigit() and len(first) >= 2:
+        return first
+    return "Generic"
+
+
 def _make_stable_id(store: str, external_key: str) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"intellishop:{store}:{external_key}"))
 
@@ -230,7 +272,7 @@ def fetch_croma(query: str, limit: int = 8) -> List[Dict[str, Any]]:
             items.append({
                 "id": _make_stable_id("croma", code),
                 "product_name": name,
-                "brand": p.get("manufacturer") or name.split()[0],
+                "brand": _infer_brand(name, p.get("manufacturer")),
                 "category": _guess_category(name),
                 "source": "Croma",
                 "source_url": full_url,
@@ -271,7 +313,7 @@ def fetch_reliance_digital(query: str, limit: int = 8) -> List[Dict[str, Any]]:
             slug = p.get("slug") or ""
             full_url = f"https://www.reliancedigital.in/product/{slug}" if slug else "https://www.reliancedigital.in"
             name = p.get("name") or "Product"
-            brand = (p.get("brand") or {}).get("name") or name.split()[0]
+            brand = _infer_brand(name, (p.get("brand") or {}).get("name"))
             rating = _parse_float(p.get("rating")) or 4.3
             medias = p.get("medias") or []
             img = medias[0].get("url") if medias and isinstance(medias[0], dict) else None
@@ -325,7 +367,7 @@ def fetch_tatacliq(query: str, limit: int = 8) -> List[Dict[str, Any]]:
             web_url = p.get("webURL") or ""
             full_url = f"https://www.tatacliq.com{web_url}" if web_url.startswith("/") else web_url
             name = p.get("productname") or "Product"
-            brand = p.get("brandname") or name.split()[0]
+            brand = _infer_brand(name, p.get("brandname"))
             rating = _parse_float(p.get("averageRating")) or 4.2
             rev_count = int(p.get("ratingCount") or 0)
             img = p.get("imageURL")
@@ -401,7 +443,7 @@ def fetch_amazon(query: str, limit: int = 8) -> List[Dict[str, Any]]:
             items.append({
                 "id": _make_stable_id("amazon", asin),
                 "product_name": name,
-                "brand": brand_name or name.split()[0],
+                "brand": _infer_brand(name, brand_name),
                 "category": _guess_category(name),
                 "source": "Amazon.in",
                 "source_url": f"https://www.amazon.in/dp/{asin}",
@@ -449,7 +491,7 @@ def fetch_snapdeal(query: str, limit: int = 8) -> List[Dict[str, Any]]:
             items.append({
                 "id": _make_stable_id("snapdeal", href or name),
                 "product_name": name,
-                "brand": name.split()[0],
+                "brand": _infer_brand(name),
                 "category": _guess_category(name),
                 "source": "Snapdeal",
                 "source_url": href,
@@ -527,17 +569,56 @@ def search_all_live_stores(
 
 
 def _match_score(target_name: str, candidate_name: str, target_price: float, cand_price: float) -> float:
-    """Compute similarity between selected product and a candidate listing from another store."""
-    stop = {"with", "and", "for", "the", "inch", "home", "grey", "black", "silver", "blue", "edition", "windows", "office"}
-    t_tokens = set(re.findall(r"[a-z0-9]+", target_name.lower())) - stop
-    c_tokens = set(re.findall(r"[a-z0-9]+", candidate_name.lower())) - stop
+    """Compute strict product-equivalence similarity between selected product and another store's listing."""
+    t_cat = _guess_category(target_name)
+    c_cat = _guess_category(candidate_name)
+    if c_cat == "accessories" and t_cat != "accessories":
+        return 0.0
+    if t_cat not in ("electronics", "") and c_cat not in ("electronics", "") and t_cat != c_cat:
+        return 0.0
+
+    t_brand = _infer_brand(target_name).lower()
+    c_brand = _infer_brand(candidate_name).lower()
+    if t_brand != "generic" and c_brand != "generic" and t_brand != c_brand:
+        return 0.0
+
+    # Reject different model numbers, codes, or variant tiers (e.g. WH-1000XM5 vs WH-1000XM6 / WF1000XM5, iPhone 17 Pro vs Pro Max / iPhone 16)
+    t_words = set(re.findall(r"[a-z0-9]+", target_name.lower()))
+    c_words = set(re.findall(r"[a-z0-9]+", candidate_name.lower()))
+    t_compact = re.sub(r"[^a-z0-9]", "", target_name.lower())
+    c_compact = re.sub(r"[^a-z0-9]", "", candidate_name.lower())
+
+    for tier in ("max", "ultra", "plus", "mini", "pro"):
+        if (tier in t_words) != (tier in c_words):
+            return 0.0
+
+    # Check alphanumeric model codes (e.g. xm5 vs xm6, s24 vs s26, wf vs wh)
+    t_codes = {w for w in t_words if any(ch.isdigit() for ch in w) and not re.fullmatch(r"\d+(?:gb|tb|mp|mah|hz|w|cm|mm|kg|l|star)|[45]g|[48]k|3d", w)}
+    c_codes = {w for w in c_words if any(ch.isdigit() for ch in w) and not re.fullmatch(r"\d+(?:gb|tb|mp|mah|hz|w|cm|mm|kg|l|star)|[45]g|[48]k|3d", w)}
+    t_nums = {w for w in t_codes if w.isdigit() and 1 <= len(w) <= 3}
+    c_nums = {w for w in c_codes if w.isdigit() and 1 <= len(w) <= 3}
+    if t_nums and c_nums and not (t_nums & c_nums):
+        return 0.0
+    t_alnum = {w for w in t_codes if not w.isdigit()}
+    c_alnum = {w for w in c_codes if not w.isdigit()}
+    if t_alnum and c_alnum and not (t_alnum & c_alnum):
+        # Allow hyphenless match like wh1000xm5 vs wh + 1000xm5
+        if not any(code in c_compact for code in t_alnum):
+            return 0.0
+    # Guard Sony WH vs WF (over-ear vs earbuds)
+    if ("wh" in t_words or "wh1000" in t_compact) and ("wf" in c_words or "wf1000" in c_compact):
+        return 0.0
+
+    stop = {"with", "and", "for", "the", "inch", "home", "grey", "black", "silver", "blue", "edition", "windows", "office", "gb", "ram", "ssd"}
+    t_tokens = t_words - stop
+    c_tokens = c_words - stop
     if not t_tokens or not c_tokens:
         return 0.0
     overlap = len(t_tokens & c_tokens) / max(min(len(t_tokens), len(c_tokens)), 1)
     # Reject wild price outliers (e.g. phone case ₹499 vs phone ₹65,000)
     if target_price > 0 and cand_price > 0:
         ratio = cand_price / target_price
-        if ratio < 0.45 or ratio > 1.85:
+        if ratio < 0.55 or ratio > 1.65:
             return 0.0
     return overlap
 
@@ -636,7 +717,7 @@ def fetch_live_cross_store_offers(product: Dict[str, Any]) -> Dict[str, Any]:
         store = cand.get("source") or "Store"
         sim = _match_score(product_name, cand.get("product_name", ""), base_price, cand.get("price") or 0)
         # Require strong product-name token overlap
-        if sim < 0.35:
+        if sim < 0.45:
             continue
         existing = best_by_store.get(store)
         if existing and existing.get("_sim", 1.0) >= sim:

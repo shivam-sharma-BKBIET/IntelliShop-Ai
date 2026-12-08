@@ -246,10 +246,10 @@ function ProductCard({ rec, onSelect, selected, idx }: {
 
 const QUICK_SEARCHES = [
   "Best laptop under ₹70,000 for AI/ML",
-  "Samsung Galaxy S24 Ultra review",
-  "Noise-cancelling headphones ₹30,000",
-  "MacBook Pro M3 Pro",
-  "Budget phone under ₹15,000",
+  "Apple iPhone 17 Pro",
+  "Samsung Galaxy S26 Ultra",
+  "Sony WH-1000XM5 headphones",
+  "Nike running shoes",
 ];
 
 export default function SearchPage() {
@@ -351,6 +351,10 @@ export default function SearchPage() {
           setDetectedImageLabel(resolvedQ);
           if (Array.isArray(imgRes.intent?.brands) && imgRes.intent.brands.length > 0) {
             detectedBrands = imgRes.intent.brands;
+          }
+          const budgetMatch = hint.match(/(?:under|below|within|upto|around|budget|₹|rs\.?|inr)\s*\d[\d,]*(?:\.\d+)?\s*(?:k|lakh|lac)?\b/i);
+          if (budgetMatch && !/(?:under|below|within|upto|₹|rs\.?|inr|\d+k|\blakh\b)/i.test(resolvedQ)) {
+            resolvedQ = `${resolvedQ} ${budgetMatch[0]}`;
           }
         }
         const data = await getRecommendations(

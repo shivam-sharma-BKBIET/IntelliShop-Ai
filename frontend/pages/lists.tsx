@@ -63,8 +63,11 @@ export default function ListsPage() {
     );
     try {
       await updateShoppingList(list.id, { items: updated });
+      setError('');
       fetchLists();
-    } catch { /* ignore */ }
+    } catch {
+      setError('Failed to update item. Please try again.');
+    }
   };
 
   const addItemToList = async (list: ShoppingList) => {
@@ -73,24 +76,33 @@ export default function ListsPage() {
     try {
       await updateShoppingList(list.id, { items: updated });
       setNewItem('');
+      setError('');
       fetchLists();
-    } catch { /* ignore */ }
+    } catch {
+      setError('Failed to add item. Please try again.');
+    }
   };
 
   const removeItem = async (list: ShoppingList, idx: number) => {
     const updated = list.items.filter((_, i) => i !== idx);
     try {
       await updateShoppingList(list.id, { items: updated });
+      setError('');
       fetchLists();
-    } catch { /* ignore */ }
+    } catch {
+      setError('Failed to remove item. Please try again.');
+    }
   };
 
   const handleDelete = async (id: string) => {
     try {
       await deleteShoppingList(id);
+      setError('');
       if (activeList === id) setActiveList(null);
       fetchLists();
-    } catch { /* ignore */ }
+    } catch {
+      setError('Failed to delete list. Please try again.');
+    }
   };
 
   const active = lists.find(l => l.id === activeList);

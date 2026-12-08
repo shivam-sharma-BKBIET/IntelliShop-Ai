@@ -75,14 +75,20 @@ export default function ProductDetail() {
   useEffect(() => {
     if (!id) return;
     setLoading(true);
-    Promise.all([
+    Promise.allSettled([
       getProduct(id), getPriceIntelligence(id), getReviewAnalysis(id),
       getSustainability(id), getTrend(id), getStorePrices(id),
-    ]).then(([p, price, review, sustain, trend, stores]) => {
-      setProduct(p); setPriceData(price); setReviewData(review);
-      setSustainData(sustain); setTrendData(trend); setStoreData(stores);
-    }).catch(() => {
-      setProduct(null);
+    ]).then(([pRes, priceRes, reviewRes, sustainRes, trendRes, storesRes]) => {
+      if (pRes.status === 'fulfilled') {
+        setProduct(pRes.value);
+      } else {
+        setProduct(null);
+      }
+      setPriceData(priceRes.status === 'fulfilled' ? priceRes.value : null);
+      setReviewData(reviewRes.status === 'fulfilled' ? reviewRes.value : null);
+      setSustainData(sustainRes.status === 'fulfilled' ? sustainRes.value : null);
+      setTrendData(trendRes.status === 'fulfilled' ? trendRes.value : null);
+      setStoreData(storesRes.status === 'fulfilled' ? storesRes.value : null);
     }).finally(() => setLoading(false));
   }, [id]);
 
@@ -426,12 +432,18 @@ export default function ProductDetail() {
             <h3 style={{ margin: '0 0 14px', fontSize: 13, fontWeight: 700, color: 'var(--text2)', textTransform: 'uppercase', letterSpacing: 1 }}>
               Specifications
             </h3>
-            {Object.entries(product.specifications || {}).map(([k, v]) => (
-              <div key={k} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: 13 }}>
-                <span style={{ color: 'var(--text2)', textTransform: 'capitalize' }}>{k}</span>
-                <span style={{ fontWeight: 600, color: 'var(--text)' }}>{v}</span>
-              </div>
-            ))}
+            {Object.entries(product.specifications || {}).length > 0 ? (
+              Object.entries(product.specifications || {}).map(([k, v]) => (
+                <div key={k} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: 13 }}>
+                  <span style={{ color: 'var(--text2)', textTransform: 'capitalize' }}>{k}</span>
+                  <span style={{ fontWeight: 600, color: 'var(--text)' }}>{v}</span>
+                </div>
+              ))
+            ) : (
+              <p style={{ fontSize: 13, color: 'var(--text2)', margin: 0 }}>
+                Detailed specifications are not exposed in the store summary — check the live store link above.
+              </p>
+            )}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div style={cardStyle}>

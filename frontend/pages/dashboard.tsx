@@ -71,28 +71,34 @@ export default function Dashboard() {
   const [storeData, setStoreData] = useState<StoreData | null>(null);
   const [loading, setLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     getTrending().then(d => {
       setTrending(d);
       setLoading(false);
       if (d.length > 0) loadProduct(d[0]);
-    }).catch(() => setLoading(false));
+    }).catch(() => {
+      setError('Could not load trending products right now.');
+      setLoading(false);
+    });
   }, []);
 
   const loadProduct = async (p: TrendProduct) => {
     setSelected(p);
     setDetailLoading(true);
     try {
-      const [price, review, sustain, stores] = await Promise.all([
+      const [priceRes, reviewRes, sustainRes, storesRes] = await Promise.allSettled([
         getPriceIntelligence(p.product_id),
         getReviewAnalysis(p.product_id),
         getSustainability(p.product_id),
         getStorePrices(p.product_id),
       ]);
-      setPriceData(price); setReviewData(review); setSustainData(sustain); setStoreData(stores);
-    } catch { /* ignore */ }
-    finally { setDetailLoading(false); }
+      setPriceData(priceRes.status === 'fulfilled' ? priceRes.value : null);
+      setReviewData(reviewRes.status === 'fulfilled' ? reviewRes.value : null);
+      setSustainData(sustainRes.status === 'fulfilled' ? sustainRes.value : null);
+      setStoreData(storesRes.status === 'fulfilled' ? storesRes.value : null);
+    } finally { setDetailLoading(false); }
   };
 
   const priceTrendColor = priceData?.price_trend === 'falling' ? '#4ade80'
@@ -110,6 +116,11 @@ export default function Dashboard() {
       </div>
 
       {loading && <p style={{ color: 'var(--text2)' }}>Loading trending products…</p>}
+      {error && (
+        <div style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.25)', borderRadius: 10, padding: '10px 14px', marginBottom: 16, fontSize: 13, color: '#f87171' }}>
+          {error}
+        </div>
+      )}
 
       <div className="split-sidebar-grid">
         {/* Sidebar — trending */}
@@ -269,7 +280,7 @@ export default function Dashboard() {
                             <span style={{ fontWeight: 700, color: s.color }}>{s.value?.toFixed(0)}</span>
                           </div>
                           <div style={{ height: 5, background: 'var(--chip-bg)', borderRadius: 3 }}>
-                            <div style={{ height: '100%', width: `${s.value}%`, background: s.color, borderRadius: 3 }} />
+                            <div style={{ height: '100%', width: `${Math.min(100, Math.max(0, s.value || 0))}%`, background: s.color, borderRadius: 3 }} />
                           </div>
                         </div>
                       ))}

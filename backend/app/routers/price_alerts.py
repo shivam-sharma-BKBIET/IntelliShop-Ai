@@ -31,16 +31,19 @@ async def get_alerts(
             store_info = product_service.get_cross_store_prices(prod, db=db)
             lowest_store_price = store_info.get("lowest_price")
             best_store = store_info.get("best_store")
-            effective_current = min(
-                p for p in [prod.get("price"), lowest_store_price] if p is not None
-            )
-            if a.is_active and not a.triggered and effective_current <= a.target_price:
-                a.triggered = True
-                a.triggered_at = datetime.now(timezone.utc)
-                changed = True
+            candidate_prices = [p for p in [prod.get("price"), lowest_store_price] if p is not None and p > 0]
+            if candidate_prices:
+                effective_current = min(candidate_prices)
+                if a.is_active and not a.triggered and effective_current <= a.target_price:
+                    a.triggered = True
+                    a.triggered_at = datetime.now(timezone.utc)
+                    changed = True
         results.append({
             "id": a.id,
             "product_id": a.product_id,
+            "product_name": prod.get("product_name") if prod else None,
+            "brand": prod.get("brand") if prod else None,
+            "current_price": prod.get("price") if prod else None,
             "target_price": a.target_price,
             "currency": a.currency,
             "is_active": a.is_active,

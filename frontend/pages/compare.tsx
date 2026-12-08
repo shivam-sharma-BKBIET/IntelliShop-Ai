@@ -93,7 +93,6 @@ function computeComparisonVerdict(products: Product[]) {
   if (bestHighlights.length > 0) {
     reasons.push(`Features: ${bestHighlights.slice(0, 3).join(', ')}`);
   }
-  const altDiffPrice = (best.p.price || 0) - (second.p.price || 0);
   const altOnlyFeatures = extractProductHighlights(second.p).filter(f => !bestHighlights.includes(f));
 
   return {
@@ -102,7 +101,7 @@ function computeComparisonVerdict(products: Product[]) {
     reasons,
     ties,
     altNote: altOnlyFeatures.length > 0
-      ? `${second.p.brand || 'Option 2'} stands out if you specifically want: ${altOnlyFeatures.join(', ')}${altDiffPrice < 0 ? '' : ''}.`
+      ? `${second.p.brand || 'Option 2'} stands out if you specifically want: ${altOnlyFeatures.join(', ')}.`
       : null,
   };
 }

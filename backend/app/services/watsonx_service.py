@@ -303,9 +303,9 @@ class WatsonxService:
             re.search(r"\b(?:case|cover)\b", ql) and not re.search(r"\b(?:suitcase|briefcase)\b", ql)
         ):
             intent["category"] = "accessories"
-        elif any(w in ql for w in ["laptop", "notebook", "macbook", "thinkpad", "ideapad", "vivobook", "pavilion", "zenbook", "inspiron", "victus", "omnibook", "chromebook"]):
+        elif any(w in ql for w in ["laptop", "notebook", "macbook", "thinkpad", "ideapad", "vivobook", "pavilion", "zenbook", "inspiron", "victus", "omnibook", "chromebook", "yoga", "legion", "elitebook", "alienware", "swift", "nitro", "predator"]):
             intent["category"] = "laptop"
-        elif any(w in ql for w in ["smartphone", "mobile phone", "iphone", "galaxy s", "galaxy z", "galaxy a", "galaxy m", "oneplus", "redmi", "poco", "iqoo", "pixel", "nothing phone", "5g phone"]):
+        elif any(w in ql for w in ["smartphone", "mobile phone", "iphone", "galaxy s", "galaxy z", "galaxy a", "galaxy m", "oneplus", "redmi", "poco", "iqoo", "pixel", "nothing phone", "5g phone", "honor", "tecno", "infinix", "lava"]):
             intent["category"] = "smartphone"
         elif re.search(r"\b(?:phone|mobile)\b", ql) and not has_earbud_cue:
             intent["category"] = "smartphone"
@@ -356,15 +356,18 @@ class WatsonxService:
             "jack & jones": "Jack & Jones", "mufti": "Mufti", "roadster": "Roadster",
             "hrx": "HRX", "wrogn": "Wrogn", "fossil": "Fossil", "casio": "Casio", "titan": "Titan",
             "canon": "Canon", "nikon": "Nikon", "gopro": "GoPro",
+            "honor": "Honor", "tecno": "Tecno", "infinix": "Infinix", "lava": "Lava",
             "philips": "Philips", "dyson": "Dyson", "logitech": "Logitech", "keychron": "Keychron",
         }
         detected_brands = []
         for kw, bname in brand_map.items():
             if re.search(rf"\b{re.escape(kw)}\b", ql) and bname not in detected_brands:
                 detected_brands.append(bname)
+        if re.search(r"\bmi\s+(?:tv|phone|pad|band|watch|powerbank|laptop)\b", ql) and "Xiaomi" not in detected_brands:
+            detected_brands.append("Xiaomi")
         intent["brands"] = detected_brands
-        # Budget (supports ₹50,000, 50k, 1.5 lakh)
-        m = re.search(r"(?:under|below|within|upto|budget|₹|rs\.?|inr)\s*(\d+(?:[.,]\d+)?)\s*(k|lakh|lac)?\b", ql)
+        # Budget (supports ₹50,000, ₹1,20,000, 50k, 1.5 lakh, around 60000)
+        m = re.search(r"(?:under|below|within|upto|around|approx|near|budget|₹|rs\.?|inr)\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*(k|lakh|lac)?\b", ql)
         if not m:
             m = re.search(r"\b(\d+(?:\.\d+)?)\s*(k|lakh|lac)\b", ql)
         if m:
@@ -721,11 +724,13 @@ class WatsonxService:
             # Answer the specific question type directly instead of generic dump
             if len(matches) >= 2 and any(w in ml for w in ["compare", "vs", "versus", "difference", "better"]):
                 a, b = matches[0], matches[1]
-                cheaper = a if a["price"] <= b["price"] else b
+                pa = float(a.get("price") or 0)
+                pb = float(b.get("price") or 0)
+                cheaper = a if pa <= pb else b
                 other = b if cheaper is a else a
-                diff = abs((a["price"] or 0) - (b["price"] or 0))
+                diff = abs(pa - pb)
                 lines = [
-                    f"**Direct Comparison:** **{cheaper['product_name']}** (₹{cheaper['price']:,.0f}) saves **₹{diff:,.0f}** vs **{other['product_name']}** (₹{other['price']:,.0f}).",
+                    f"**Direct Comparison:** **{cheaper['product_name']}** (₹{float(cheaper.get('price') or 0):,.0f}) saves **₹{diff:,.0f}** vs **{other['product_name']}** (₹{float(other.get('price') or 0):,.0f}).",
                     "",
                 ]
                 for idx, m in enumerate(matches[:3], 1):

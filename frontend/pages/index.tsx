@@ -4,10 +4,10 @@ import { useRouter } from 'next/router';
 
 const QUICK_SEARCHES = [
   "Best laptop under ₹70,000 for AI/ML",
-  "Samsung Galaxy S24 Ultra",
+  "Apple iPhone 17 Pro",
+  "Samsung Galaxy S26 Ultra",
   "Sony WH-1000XM5 headphones",
-  "MacBook Pro M3 Pro",
-  "Budget phone under ₹15,000",
+  "Nike running shoes",
 ];
 
 const FEATURES = [

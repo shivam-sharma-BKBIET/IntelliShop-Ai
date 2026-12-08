@@ -199,6 +199,12 @@ class TestIntentExtraction:
         assert "17" in rq.lower()
         assert "apple" in rq.lower()
 
+    def test_indian_multi_comma_budget_parsing(self):
+        r1 = self.svc.extract_intent("iphone 17 pro under ₹1,20,000")
+        assert r1["budget"] == 120000.0
+        r2 = self.svc.extract_intent("laptop around 65000")
+        assert r2["budget"] == 65000.0
+
 
 # ── Unit: NLU / review analysis ────────────────────────────────────────────────
 
@@ -576,6 +582,16 @@ class TestAPI:
         assert any(l["store_name"] == "Flipkart" for l in data["external_links"])
         assert any(l["store_name"] == "Meesho" for l in data["external_links"])
 
+    def test_cross_store_match_score_and_brand_inference(self):
+        from app.services.live_store_service import _match_score, _infer_brand
+        assert _infer_brand("2026 MacBook Air 13 Laptop with M5 chip", "2026") == "Apple"
+        assert _infer_brand("By Sachin Tendulkar Unisex Shoes", "By") == "Generic"
+        assert _match_score("Sony WH-1000XM5 Headphones", "Sony WF1000XM5 TWS Earbuds", 24999.0, 14000.0) == 0.0
+        assert _match_score("Sony WH-1000XM5 Headphones", "Sony WH-1000XM6 Headphones", 24999.0, 39989.0) == 0.0
+        assert _match_score("Apple iPhone 17 Pro 256GB", "Apple iPhone 17 Pro Max 256GB", 125990.0, 134990.0) == 0.0
+        assert _match_score("Apple iPhone 17 Pro 256GB", "Apple iPhone 16 Pro 256GB", 125990.0, 119900.0) == 0.0
+        assert _match_score("Apple iPhone 17 Pro 256GB", "Apple iPhone 17 Pro 5G 256 GB", 125990.0, 127990.0) >= 0.45
+
     def test_recommend_and_compare(self):
         rec_resp = client.post("/api/recommend", json={
             "query": "best laptop under 70000 with 16GB RAM",
@@ -654,6 +670,11 @@ class TestAPI:
         assert r2.json()["conversation_id"] == d1["conversation_id"]
         assert len(r2.json().get("recommended_products", [])) > 0
 
+        # Switching to a new product in turn 2 must NOT reuse turn 1's laptops
+        r3 = client.post("/api/chat", json={"message": "What is the price of Keychron K2", "conversation_id": d1["conversation_id"]})
+        assert r3.status_code == 200
+        assert all("lenovo" not in n.lower() for n in r3.json().get("products_mentioned", []))
+
 
 class TestAuthListsAlertsSecurity:
     def _auth_headers(self):
@@ -684,6 +705,8 @@ class TestAuthListsAlertsSecurity:
         alerts = client.get("/api/price-alerts", headers=headers).json()
         matched = [a for a in alerts if a["id"] == aid]
         assert matched and matched[0]["triggered"] is True
+        assert matched[0]["product_name"] == "Lenovo IdeaPad Slim 3 Ryzen 5 16GB 512GB SSD"
+        assert matched[0]["current_price"] == 62990.0
         assert client.delete(f"/api/price-alerts/{aid}", headers=headers).status_code == 204
 
     def test_public_lists_and_alerts_without_login(self):

@@ -3,7 +3,9 @@ import Link from 'next/link';
 import { getPriceAlerts, createPriceAlert, deletePriceAlert, listProducts } from '../services/api';
 
 type Alert = {
-  id: string; product_id: string; target_price: number;
+  id: string; product_id: string; product_name?: string | null;
+  brand?: string | null; current_price?: number | null;
+  target_price: number;
   currency: string; is_active: boolean; triggered: boolean;
   lowest_store_price?: number | null; best_store?: string | null;
   created_at?: string;
@@ -49,9 +51,11 @@ export default function AlertsPage() {
     catch { /* ignore */ }
   };
 
-  const getProductName = (id: string) =>
-    products.find(p => p.id === id)?.product_name || id;
-  const getCurrentPrice = (id: string) =>
+  const getProductName = (alert: Alert) =>
+    alert.product_name || products.find(p => p.id === alert.product_id)?.product_name || 'Tracked Product';
+  const getCurrentPrice = (alert: Alert) =>
+    alert.current_price ?? products.find(p => p.id === alert.product_id)?.price;
+  const getSelectedCurrentPrice = (id: string) =>
     products.find(p => p.id === id)?.price;
 
   return (
@@ -98,10 +102,10 @@ export default function AlertsPage() {
             Set Alert
           </button>
         </div>
-        {selectedProduct && getCurrentPrice(selectedProduct) && (
+        {selectedProduct && getSelectedCurrentPrice(selectedProduct) && (
           <p style={{ fontSize: 12, color: 'var(--text2)', marginTop: 10 }}>
-            Current price: <strong>₹{getCurrentPrice(selectedProduct)?.toLocaleString('en-IN')}</strong>.
-            {targetPrice && parseFloat(targetPrice) < (getCurrentPrice(selectedProduct) || 0)
+            Current price: <strong>₹{getSelectedCurrentPrice(selectedProduct)?.toLocaleString('en-IN')}</strong>.
+            {targetPrice && parseFloat(targetPrice) < (getSelectedCurrentPrice(selectedProduct) || 0)
               ? ' ✓ Target is below current price — alert will trigger when price reaches target.'
               : ' Enter a price below current or matching a cross-store deal.'}
           </p>
@@ -122,7 +126,7 @@ export default function AlertsPage() {
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {alerts.map(alert => {
-          const currentPrice = getCurrentPrice(alert.product_id);
+          const currentPrice = getCurrentPrice(alert);
           const effectiveLowest = alert.lowest_store_price ?? currentPrice;
           const triggered = alert.triggered || (effectiveLowest !== undefined && effectiveLowest <= alert.target_price);
           return (
@@ -134,7 +138,7 @@ export default function AlertsPage() {
             }}>
               <div>
                 <Link href={`/product/${alert.product_id}`} style={{ fontWeight: 700, fontSize: 14, color: 'var(--text)' }}>
-                  {getProductName(alert.product_id)}
+                  {getProductName(alert)}
                 </Link>
                 <div style={{ fontSize: 13, color: 'var(--text2)', marginTop: 4 }}>
                   Target: <strong style={{ color: '#4ade80' }}>₹{alert.target_price?.toLocaleString('en-IN')}</strong>

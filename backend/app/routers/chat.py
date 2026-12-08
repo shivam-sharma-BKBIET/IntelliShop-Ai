@@ -108,7 +108,17 @@ async def chat(
     ]
     is_product_search = bool(intent_obj.category or intent_obj.brands or meaningful_tokens)
 
-    # If user asks a direct follow-up about previously shown items without changing filters, reuse them immediately
+    # Check if user introduced new product/entity tokens not present in the previous turn's products
+    prev_products_blob = " ".join(
+        f"{p.get('product_name', '')} {p.get('brand', '')} {p.get('category', '')}".lower()
+        for p in ((prev_turn or {}).get("products") or [])
+    )
+    new_entity_tokens = [
+        tok for tok in meaningful_tokens
+        if tok not in _FOLLOWUP_CUES and tok not in prev_products_blob
+    ]
+
+    # If user asks a direct follow-up about previously shown items without changing filters or introducing a new product, reuse them
     reusable_prev = (
         is_followup
         and prev_turn
@@ -116,6 +126,7 @@ async def chat(
         and not intent_dict.get("budget")
         and not intent_dict.get("brands")
         and not watsonx_service._demo_intent(user_input).get("category")
+        and not new_entity_tokens
     )
     if reusable_prev:
         matched = list(prev_turn["products"])
