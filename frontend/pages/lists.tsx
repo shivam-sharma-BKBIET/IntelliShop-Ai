@@ -133,7 +133,7 @@ export default function ListsPage() {
               className="input"
               style={{ marginBottom: 10, padding: '9px 12px', fontSize: 13 }}
             />
-            <button onClick={() => handleCreate()} className="btn btn-primary" style={{ width: '100%', justifyContent: 'center' }}>
+            <button onClick={() => handleCreate()} disabled={!newName.trim()} className="btn btn-primary" style={{ width: '100%', justifyContent: 'center' }}>
               + Create
             </button>
           </div>

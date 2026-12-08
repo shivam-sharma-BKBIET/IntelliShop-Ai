@@ -224,7 +224,7 @@ export default function ProductDetail() {
       )}
 
       {/* Best Cross-Store Deal Summary Banner */}
-      {storeData && (
+      {storeData && storeData.stores.length > 0 && (
         <div style={{
           background: 'linear-gradient(135deg, rgba(34,197,94,0.12), rgba(16,185,129,0.06))',
           border: '1px solid rgba(34,197,94,0.3)',
@@ -242,7 +242,7 @@ export default function ProductDetail() {
               ✓ Best Price Found on {storeData.best_store}: ₹{storeData.lowest_price.toLocaleString('en-IN')}
             </div>
             <div style={{ fontSize: 12, color: 'var(--text)', marginTop: 2 }}>
-              Compared across {storeData.stores.length} shopping sites (highest ₹{storeData.highest_price.toLocaleString('en-IN')})
+              Compared across {storeData.stores.length} shopping {storeData.stores.length === 1 ? 'site' : 'sites'} (highest ₹{storeData.highest_price.toLocaleString('en-IN')})
             </div>
           </div>
           {storeData.max_savings > 0 && (
@@ -290,6 +290,12 @@ export default function ProductDetail() {
               <span className="badge badge-green">LIVE DATA</span>
             </div>
 
+            {storeData.stores.length === 0 ? (
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text2)' }}>
+                No multi-store price matches returned right now. Use the direct site search links below.
+              </p>
+            ) : (
+            <>
             <div className="desktop-only" style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
@@ -406,6 +412,8 @@ export default function ProductDetail() {
                 })}
               </div>
             </div>
+            </>
+            )}
           </div>
 
           {storeData.external_links && storeData.external_links.length > 0 && (

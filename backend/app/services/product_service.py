@@ -325,6 +325,32 @@ class ProductService:
         self, intent: IntentSchema, max_results: int = 10,
         db=None,
     ) -> List[Dict[str, Any]]:
+        # Handle "X vs Y" comparisons by fetching each side separately and interleaving results
+        raw_q = (intent.corrected_query or intent.raw_query or "").strip()
+        if re.search(r"\b(?:vs|versus)\b", raw_q, re.I) and len(intent.brands or []) >= 2:
+            from .watsonx_service import watsonx_service
+            sides = [s.strip() for s in re.split(r"\b(?:vs|versus)\b", raw_q, maxsplit=1, flags=re.I) if s.strip()]
+            if len(sides) == 2:
+                per_side = max(2, (max_results + 1) // 2)
+                side_lists = []
+                for side_q in sides:
+                    side_intent_dict = watsonx_service._demo_intent(side_q)
+                    if intent.budget and not side_intent_dict.get("budget"):
+                        side_intent_dict["budget"] = intent.budget
+                    if intent.category and not side_intent_dict.get("category"):
+                        side_intent_dict["category"] = intent.category
+                    side_intent = IntentSchema(**watsonx_service._normalise_intent(side_intent_dict))
+                    side_lists.append(self.search_products(side_intent, max_results=per_side, db=db))
+                interleaved: List[Dict[str, Any]] = []
+                seen_ids: set[str] = set()
+                for i in range(max(len(side_lists[0]), len(side_lists[1]))):
+                    for lst in side_lists:
+                        if i < len(lst) and lst[i]["id"] not in seen_ids:
+                            seen_ids.add(lst[i]["id"])
+                            interleaved.append(lst[i])
+                if interleaved:
+                    return interleaved[:max_results]
+
         retail_q = build_retail_query(intent.raw_query, intent.model_dump())
         norm_cat = self._normalise_category(intent.category) if intent.category else None
         live_items = search_all_live_stores(retail_q, limit_per_store=8, category=norm_cat)
@@ -587,9 +613,20 @@ class ProductService:
             product_copy["_relevance_score"] = round(rel_score, 1)
             results.append(product_copy)
 
-        # If exact model-number matches exist (e.g. iPhone 17), drop mismatched older generations (e.g. iPhone 13/15)
+        # If exact model-number matches exist (e.g. iPhone 17), drop mismatched older generations
+        # For multi-brand comparisons (e.g. "iPhone 17 vs Samsung S24"), keep each brand's matches if one brand lacks exact model stock.
         if model_numbers and any(r.get("_model_hits", 0) > 0 for r in results):
-            results = [r for r in results if r.get("_model_hits", 0) > 0]
+            if len(intent.brands or []) < 2:
+                results = [r for r in results if r.get("_model_hits", 0) > 0]
+            else:
+                brands_with_exact = {
+                    (r.get("brand") or "").lower()
+                    for r in results if r.get("_model_hits", 0) > 0
+                }
+                results = [
+                    r for r in results
+                    if r.get("_model_hits", 0) > 0 or (r.get("brand") or "").lower() not in brands_with_exact
+                ]
 
         results.sort(key=lambda x: x.get("_score", 0), reverse=True)
         return results

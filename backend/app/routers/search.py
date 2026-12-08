@@ -169,17 +169,16 @@ async def get_suggestions(q: str = Query(..., min_length=1, max_length=100), db:
     ]
     out: list[str] = []
     seen: set[str] = set()
-    # Live SQLite product name suggestions first
+    # Live SQLite product name suggestions first (skip accessory noise unless query asks for accessories)
+    acc_cues = ("case", "cover", "bag", "charger", "cable", "keyboard", "mouse", "strap", "adapter", "glass")
+    wants_acc = any(w in q_lower for w in acc_cues)
     if db is not None:
-        rows = (
-            db.query(models.Product.product_name)
-            .filter(models.Product.product_name.ilike(f"%{q_clean}%"))
-            .order_by(models.Product.last_updated.desc())
-            .limit(8)
-            .all()
-        )
+        q_db = db.query(models.Product.product_name).filter(models.Product.product_name.ilike(f"%{q_clean}%"))
+        if not wants_acc:
+            q_db = q_db.filter(models.Product.category != "accessories")
+        rows = q_db.order_by(models.Product.last_updated.desc()).limit(10).all()
         for (name,) in rows:
-            short = " ".join((name or "").split()[:6])
+            short = " ".join((name or "").split()[:6]).rstrip(" -:|,(")
             if short and short.lower() not in seen:
                 seen.add(short.lower())
                 out.append(short)

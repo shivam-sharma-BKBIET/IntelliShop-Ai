@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
-import { getPriceAlerts, createPriceAlert, deletePriceAlert, listProducts } from '../services/api';
+import { getPriceAlerts, createPriceAlert, deletePriceAlert, listProducts, getProduct } from '../services/api';
 
 type Alert = {
   id: string; product_id: string; product_name?: string | null;
@@ -22,6 +22,7 @@ export default function AlertsPage() {
   const [targetPrice, setTargetPrice] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const fetchedPidRef = useRef<string>('');
 
   const fetchData = async () => {
     setLoading(true);
@@ -37,7 +38,15 @@ export default function AlertsPage() {
 
   useEffect(() => {
     const pid = router.query.productId as string;
-    if (pid) setSelectedProduct(pid);
+    if (!pid) return;
+    setSelectedProduct(pid);
+    if (fetchedPidRef.current === pid) return;
+    fetchedPidRef.current = pid;
+    getProduct(pid).then(prod => {
+      if (prod?.id) {
+        setProducts(prev => prev.some(x => x.id === prod.id) ? prev : [prod, ...prev]);
+      }
+    }).catch(() => {});
   }, [router.query.productId]);
 
   const handleCreate = async () => {
@@ -48,14 +57,15 @@ export default function AlertsPage() {
       await createPriceAlert(selectedProduct, price);
       setSelectedProduct(''); setTargetPrice(''); setError('');
       fetchData();
-    } catch {
-      setError('Failed to create alert. Please try again.');
+    } catch (e: unknown) {
+      const detail = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      setError(detail || 'Failed to create alert. Please try again.');
     }
   };
 
   const handleDelete = async (id: string) => {
     try { await deletePriceAlert(id); fetchData(); }
-    catch { /* ignore */ }
+    catch { setError('Failed to delete alert. Please try again.'); }
   };
 
   const getProductName = (alert: Alert) =>

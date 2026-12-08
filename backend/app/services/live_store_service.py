@@ -372,6 +372,8 @@ def fetch_tatacliq(query: str, limit: int = 8) -> List[Dict[str, Any]]:
             discount = round((mrp - sell) / mrp * 100, 2) if mrp > sell else 0.0
             web_url = p.get("webURL") or ""
             full_url = f"https://www.tatacliq.com{web_url}" if web_url.startswith("/") else web_url
+            if not full_url.startswith(("http://", "https://")):
+                full_url = "https://www.tatacliq.com"
             name = p.get("productname") or "Product"
             brand = _infer_brand(name, p.get("brandname"))
             rating = _parse_float(p.get("averageRating")) or 4.2
@@ -491,6 +493,10 @@ def fetch_snapdeal(query: str, limit: int = 8) -> List[Dict[str, Any]]:
                 continue
             name = t_el.get_text(strip=True)
             href = a_el.get("href", "")
+            if href.startswith("/"):
+                href = f"https://www.snapdeal.com{href}"
+            elif not href.startswith(("http://", "https://")):
+                href = "https://www.snapdeal.com"
             mrp_el = c.select_one("span.product-desc-price")
             mrp_val = _parse_float(mrp_el.get_text(strip=True) if mrp_el else None) or price_val
             discount = round((mrp_val - price_val) / mrp_val * 100, 2) if mrp_val > price_val else 0.0
