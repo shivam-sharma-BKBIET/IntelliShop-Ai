@@ -274,12 +274,19 @@ export default function SearchPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const voiceInputRef = useRef<HTMLInputElement>(null);
+  const voiceRecRef = useRef<{ stop: () => void } | null>(null);
 
   useEffect(() => {
     return () => {
       if (imagePreview) URL.revokeObjectURL(imagePreview);
     };
   }, [imagePreview]);
+
+  useEffect(() => {
+    return () => {
+      try { voiceRecRef.current?.stop(); } catch { /* ignore */ }
+    };
+  }, []);
 
   useEffect(() => {
     if (!router.isReady) return;
@@ -302,6 +309,8 @@ export default function SearchPage() {
   }, [query, mode]);
 
   const switchMode = (m: 'text' | 'image' | 'voice') => {
+    try { voiceRecRef.current?.stop(); } catch { /* ignore */ }
+    voiceRecRef.current = null;
     setMode(m);
     setError('');
     setSuggestions([]);
@@ -433,6 +442,7 @@ export default function SearchPage() {
     };
     const rec = new (SR as new () => SRI)();
     rec.lang = 'en-IN'; rec.continuous = false; rec.interimResults = false; rec.maxAlternatives = 1;
+    voiceRecRef.current = rec;
     setVoiceActive(true); setError('');
     rec.onresult = (e) => {
       const t = e.results[0][0].transcript;

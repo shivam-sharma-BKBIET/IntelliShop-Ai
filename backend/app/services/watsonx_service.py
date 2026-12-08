@@ -19,7 +19,9 @@ from ..config import settings, is_service_allowed
 logger = logging.getLogger(__name__)
 
 _COMPOUND_PATTERNS = [
+    (re.compile(r"\bi[\s\-]*phone(\d+)\b", re.I), r"iphone \1"),
     (re.compile(r"\bi[\s\-]+phone(s)?\b", re.I), r"iphone\1"),
+    (re.compile(r"\b(galaxy|oneplus|pixel|redmi|realme|poco|iqoo|macbook|ipad|airpods)(\d+)\b", re.I), r"\1 \2"),
     (re.compile(r"\bone[\s\-]+plus\b", re.I), "oneplus"),
     (re.compile(r"\bmac[\s\-]+book\b", re.I), "macbook"),
     (re.compile(r"\bair[\s\-]+pod(s)?\b", re.I), "airpods"),
@@ -325,7 +327,7 @@ class WatsonxService:
             intent["category"] = "gaming"
         elif re.search(r"\b(?:perfume|fragrance|skincare|serum|sunscreen|shampoo|lipstick|moisturizer|cleanser)\b", ql):
             intent["category"] = "beauty"
-        elif re.search(r"\b(?:washing machine|refrigerator|fridge|freezer|microwave|air conditioner|air fryer|water purifier|vacuum|mixer|grinder|geyser)\b", ql):
+        elif re.search(r"\b(?:washing machine|refrigerator|fridge|freezer|microwave|air conditioner|split ac|window ac|inverter ac|\d(?:\.\d)?\s*ton\s*ac|air fryer|water purifier|vacuum|mixer|grinder|geyser)\b", ql):
             intent["category"] = "home_appliance"
         # Brands
         brand_map = {
@@ -506,10 +508,11 @@ class WatsonxService:
 
     @staticmethod
     def _prepare_image_b64(image_bytes: bytes) -> str:
-        """Validate, normalize to RGB, resize <=1024px, and return JPEG base64."""
-        from PIL import Image
+        """Validate, orient via EXIF, normalize to RGB, resize <=1024px, and return JPEG base64."""
+        from PIL import Image, ImageOps
         with Image.open(io.BytesIO(image_bytes)) as raw_img:
             raw_img.load()
+            raw_img = ImageOps.exif_transpose(raw_img)
             if raw_img.mode in ("RGBA", "LA", "P"):
                 rgba = raw_img.convert("RGBA")
                 bg = Image.new("RGB", rgba.size, (255, 255, 255))

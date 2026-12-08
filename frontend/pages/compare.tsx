@@ -13,13 +13,13 @@ type Product = {
 };
 
 const COMPARE_KEYS = [
-  { key: 'price', label: 'Price', fmt: (v: number) => `₹${v?.toLocaleString('en-IN')}` },
-  { key: 'rating', label: 'Rating', fmt: (v: number) => `${v}/5 ⭐` },
-  { key: 'review_count', label: 'Reviews', fmt: (v: number) => v?.toLocaleString() },
-  { key: 'review_trust_score', label: 'Review Trust', fmt: (v: number) => `${v?.toFixed(0)}/100` },
-  { key: 'value_score', label: 'Value Score', fmt: (v: number) => `${v?.toFixed(0)}/100` },
-  { key: 'trend_score', label: 'Trend Score', fmt: (v: number) => `${v?.toFixed(0)}/100` },
-  { key: 'availability', label: 'Availability', fmt: (v: string) => v || '—' },
+  { key: 'price', label: 'Price', fmt: (v?: number | null) => (v != null ? `₹${Number(v).toLocaleString('en-IN')}` : '—') },
+  { key: 'rating', label: 'Rating', fmt: (v?: number | null) => (v != null ? `${v}/5 ⭐` : '—') },
+  { key: 'review_count', label: 'Reviews', fmt: (v?: number | null) => (v != null ? Number(v).toLocaleString() : '—') },
+  { key: 'review_trust_score', label: 'Review Trust', fmt: (v?: number | null) => (v != null ? `${Number(v).toFixed(0)}/100` : '—') },
+  { key: 'value_score', label: 'Value Score', fmt: (v?: number | null) => (v != null ? `${Number(v).toFixed(0)}/100` : '—') },
+  { key: 'trend_score', label: 'Trend Score', fmt: (v?: number | null) => (v != null ? `${Number(v).toFixed(0)}/100` : '—') },
+  { key: 'availability', label: 'Availability', fmt: (v?: string | null) => v || '—' },
 ];
 
 type RowResult = { status: 'none' | 'all_tied' | 'winner'; winners: number[] };
@@ -113,20 +113,28 @@ export default function ComparePage() {
   const [compared, setCompared] = useState<Product[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [hint, setHint] = useState('');
 
   useEffect(() => {
     listProducts().then(setAllProducts).catch(() => {});
   }, []);
 
   useEffect(() => {
+    if (!router.isReady) return;
     const ids = router.query.ids as string;
     if (ids) {
-      const parsed = ids.split(',').filter(Boolean);
+      const parsed = Array.from(new Set(ids.split(',').filter(Boolean)));
       setSelected(parsed);
-      runCompare(parsed);
+      if (parsed.length >= 2) {
+        setHint('');
+        runCompare(parsed);
+      } else if (parsed.length === 1) {
+        setError('');
+        setHint('1 product pre-selected — pick at least 1 more product below to compare side-by-side.');
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [router.query.ids]);
+  }, [router.isReady, router.query.ids]);
 
   const toggleSelect = (id: string) => {
     setSelected(prev =>
@@ -189,6 +197,7 @@ export default function ComparePage() {
         >
           {loading ? 'Comparing…' : `Compare ${selected.length} Products`}
         </button>
+        {hint && selected.length < 2 && <p style={{ color: 'var(--accent2)', fontSize: 13, marginTop: 8 }}>{hint}</p>}
         {error && <p style={{ color: '#f87171', fontSize: 13, marginTop: 8 }}>{error}</p>}
       </div>
 

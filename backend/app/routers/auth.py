@@ -14,11 +14,12 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 @router.post("/register", response_model=TokenResponse, status_code=201)
 async def register(user_data: UserCreate, db: Session = Depends(get_db)):
-    if db.query(models.User).filter(models.User.email == user_data.email).first():
+    email_norm = str(user_data.email).strip().lower()
+    if db.query(models.User).filter(models.User.email == email_norm).first():
         raise HTTPException(status_code=400, detail="Email already registered")
     user = models.User(
         id=str(uuid.uuid4()),
-        email=str(user_data.email),
+        email=email_norm,
         hashed_password=get_password_hash(user_data.password),
         preferences={},
     )
@@ -31,7 +32,8 @@ async def register(user_data: UserCreate, db: Session = Depends(get_db)):
 
 @router.post("/login", response_model=TokenResponse)
 async def login(user_data: UserLogin, db: Session = Depends(get_db)):
-    user = db.query(models.User).filter(models.User.email == user_data.email).first()
+    email_norm = str(user_data.email).strip().lower()
+    user = db.query(models.User).filter(models.User.email == email_norm).first()
     if not user or not verify_password(user_data.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

@@ -61,8 +61,12 @@ async def multimodal_search(
     image_result: dict = {}
 
     if file:
-        # Validate file
-        if file.content_type not in ("image/jpeg", "image/jpg", "image/png", "image/webp"):
+        # Validate file (allow generic octet-stream only if image extension is valid)
+        fname_l = (file.filename or "").lower()
+        allowed_ct = ("image/jpeg", "image/jpg", "image/png", "image/webp")
+        is_generic_ct = file.content_type in ("", "application/octet-stream", None)
+        has_valid_ext = fname_l.endswith((".jpg", ".jpeg", ".png", ".webp"))
+        if file.content_type not in allowed_ct and not (is_generic_ct and has_valid_ext):
             raise HTTPException(status_code=400, detail="Only JPEG, PNG, WebP images accepted")
         content = await file.read()
         max_bytes = settings.MAX_IMAGE_SIZE_MB * 1024 * 1024

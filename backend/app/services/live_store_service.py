@@ -150,7 +150,7 @@ _PHONE_RE = re.compile(
     r"xperia|honor|tecno|infinix|lava|nokia|redmagic|rog phone|5g mobile|5g phone)\b"
 )
 _APPLIANCE_RE = re.compile(
-    r"\b(?:washing machine|water purifier|induction|refrigerator|microwave|air conditioner|vacuum|air fryer)\b"
+    r"\b(?:washing machine|water purifier|induction|refrigerator|microwave|air conditioner|split ac|window ac|inverter ac|\d(?:\.\d)?\s*ton\s*ac|vacuum|air fryer)\b"
 )
 _CLOTHING_RE = re.compile(
     r"\b(?:jeans|denim|shirt|t-?shirt|tee|trouser|trousers|pants|pant|chino|chinos|jogger|joggers|"
@@ -167,7 +167,7 @@ def _guess_category(name: str, fallback_cat: Optional[str] = None) -> str:
     nl = _clean_text(name).lower()
     # Strip compatibility clauses & earbud "charging case" phrases without cutting clothing fit terms ("Baggy Fit", "Slim Fit")
     primary_nl = re.sub(
-        r"\b(?:with\s+(?:wireless\s+)?charging\s+case|(?:compatible\s+with|designed\s+for|made\s+for|suitable\s+for|supports?)\s+[^,|()]+)",
+        r"\b(?:with\s+(?:wireless\s+)?charging\s+case|(?:compatible\s+with|works\s+with|designed\s+for|made\s+for|suitable\s+for|supports?)\s+[^,|();.]+)",
         " ",
         nl,
     )
@@ -272,13 +272,16 @@ def fetch_croma(query: str, limit: int = 8) -> List[Dict[str, Any]]:
             rating = _parse_float(p.get("averageRating") or p.get("finalReviewRating")) or 4.2
             rev_count = int(p.get("numberOfReviews") or p.get("finalReviewRatingCount") or 0)
             code = str(p.get("code") or full_url)
+            img = p.get("plpImage")
+            if img and img.startswith("//"):
+                img = f"https:{img}"
             items.append({
                 "id": _make_stable_id("croma", code),
                 "product_name": name,
                 "brand": _infer_brand(name, p.get("manufacturer")),
                 "category": _guess_category(name),
                 "source": "Croma",
-                "source_url": full_url,
+                "source_url": full_url if full_url.startswith(("http://", "https://")) else "https://www.croma.com",
                 "price": price_val,
                 "currency": "INR",
                 "original_price": mrp_val,
@@ -291,7 +294,7 @@ def fetch_croma(query: str, limit: int = 8) -> List[Dict[str, Any]]:
                 "shipping": {"free": True, "estimated_days": "2-4"},
                 "return_policy": {"days": 7, "type": "replacement"},
                 "sustainability": {"energy_star": "energy" in desc.lower() or "oled" in name.lower()},
-                "image_url": p.get("plpImage"),
+                "image_url": img,
             })
     except Exception as exc:
         logger.warning("Croma live fetch failed: %s", exc)

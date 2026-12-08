@@ -204,6 +204,13 @@ class TestIntentExtraction:
         assert r1["budget"] == 120000.0
         r2 = self.svc.extract_intent("laptop around 65000")
         assert r2["budget"] == 65000.0
+        r3 = self.svc.extract_intent("iphone17 pro")
+        assert r3["corrected_query"] == "iphone 17 pro"
+        assert "Apple" in r3["brands"]
+        assert r3["category"] == "smartphone"
+        r4 = self.svc.extract_intent("1.5 ton split ac under 40000")
+        assert r4["category"] == "home_appliance"
+        assert r4["budget"] == 40000.0
 
 
 # ── Unit: NLU / review analysis ────────────────────────────────────────────────
@@ -337,6 +344,7 @@ class TestProductService:
         assert _guess_category("Comfortable Men's Slim Fit Jeans") == "clothing"
         assert _guess_category("Origin OMS1 Shoe Rack Dehumidifier") == "accessories"
         assert _guess_category("Gripp Armor Mag-Safe Case For Iphone 17 Pro") == "accessories"
+        assert _guess_category("Apple iPhone 16 128 GB: 5G Mobile Phone with Camera Control. Works with AirPods; Black") == "smartphone"
 
         mixed_phones = [
             {
@@ -689,6 +697,12 @@ class TestAuthListsAlertsSecurity:
     def test_auth_me_and_bad_login(self):
         assert client.get("/api/auth/me").status_code == 401
         assert client.post("/api/auth/login", json={"email": "nobody@example.com", "password": "wrong"}).status_code == 401
+        import random
+        mixed = f"User_{random.randint(10000, 99999)}@Example.COM"
+        reg = client.post("/api/auth/register", json={"email": mixed, "password": "Password123"})
+        assert reg.status_code == 201
+        login = client.post("/api/auth/login", json={"email": mixed.lower(), "password": "Password123"})
+        assert login.status_code == 200
 
     def test_shopping_lists_crud(self):
         headers = self._auth_headers()
