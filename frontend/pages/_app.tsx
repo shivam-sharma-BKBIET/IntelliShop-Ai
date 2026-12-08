@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useState, useEffect } from 'react';
 import { BrandLogo } from '../components/BrandLogo';
+import { wakeBackend } from '../services/api';
 
 const NAV_ITEMS = [
   { href: '/',          label: 'Home',            icon: '⌂' },
@@ -188,6 +189,15 @@ function Navbar() {
 }
 
 export default function App({ Component, pageProps }: AppProps) {
+  useEffect(() => {
+    wakeBackend(true);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') wakeBackend();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+
   return (
     <>
       <Head>

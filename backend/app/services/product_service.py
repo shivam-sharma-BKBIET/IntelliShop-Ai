@@ -102,7 +102,7 @@ class ProductService:
             return
         try:
             live_items: List[Dict[str, Any]] = []
-            for seed_q in ("laptop 16GB", "smartphone 5G", "wireless headphones"):
+            for seed_q in ("smartphone 5G", "laptop 16GB"):
                 live_items.extend(search_all_live_stores(seed_q, limit_per_store=3))
             if live_items:
                 self._enrich_and_persist_products(live_items, IntentSchema(raw_query="trending"), db=db)
@@ -396,6 +396,25 @@ class ProductService:
                 min_floor = self._CATEGORY_MIN_PRICE.get(norm_cat)
                 if min_floor and (not intent.budget or intent.budget >= min_floor):
                     filtered = [p for p in filtered if float(p.get("price") or 0) >= min_floor or float(p.get("price") or 0) == 0]
+        # Targeted recovery if strict brand/category filtering dropped all noisy/accessory hits or live stores blipped
+        if not filtered:
+            fallback_q = None
+            if intent.brands and intent.brands[0].lower() not in retail_q.lower():
+                fallback_q = f"{intent.brands[0]} {retail_q}".strip()
+            elif not from_live and retail_q:
+                fallback_q = retail_q
+            if fallback_q:
+                retry_items = search_all_live_stores(fallback_q, limit_per_store=8, category=norm_cat)
+                if retry_items:
+                    catalog = self._enrich_and_persist_products(retry_items, intent, db=db)
+                    from_live = True
+                    filtered = self._filter_products(effective_intent, catalog)
+                    if not filtered and norm_cat:
+                        relaxed_intent = intent.model_copy(update={"category": None})
+                        filtered = self._filter_products(relaxed_intent, catalog)
+                        if norm_cat != "accessories":
+                            filtered = [p for p in filtered if self._normalise_category(p.get("category") or "") != "accessories"]
+
         # Supplement with persisted live catalog rows ONLY if they match strict brand/anchor/model criteria
         if len(filtered) < max_results and db is not None:
             from .. import models

@@ -270,11 +270,13 @@ export default function SearchPage() {
   const [voiceText, setVoiceText] = useState('');
   const [voiceFallback, setVoiceFallback] = useState(false);
   const [searched, setSearched] = useState(false);
+  const [slowWait, setSlowWait] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const voiceInputRef = useRef<HTMLInputElement>(null);
   const voiceRecRef = useRef<{ stop: () => void } | null>(null);
+  const userTypedRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -289,22 +291,31 @@ export default function SearchPage() {
   }, []);
 
   useEffect(() => {
+    if (!loading) {
+      setSlowWait(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowWait(true), 4000);
+    return () => clearTimeout(timer);
+  }, [loading]);
+
+  useEffect(() => {
     if (!router.isReady) return;
     const q = router.query.q as string;
     const m = router.query.mode as 'text' | 'image' | 'voice';
     if (m === 'text' || m === 'image' || m === 'voice') setMode(m);
-    if (q) { setQuery(q); runSearch(q, undefined, m || 'text'); }
+    if (q) { userTypedRef.current = false; setQuery(q); runSearch(q, undefined, m || 'text'); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router.isReady, router.query]);
 
   useEffect(() => {
-    if (mode !== 'text' || query.trim().length < 2) {
+    if (mode !== 'text' || !userTypedRef.current || query.trim().length < 2) {
       setSuggestions([]);
       return;
     }
     const t = setTimeout(() => {
       getSuggestions(query.trim()).then(setSuggestions).catch(() => setSuggestions([]));
-    }, 180);
+    }, 220);
     return () => clearTimeout(t);
   }, [query, mode]);
 
@@ -530,7 +541,7 @@ export default function SearchPage() {
                 <input
                   ref={inputRef}
                   value={query}
-                  onChange={e => setQuery(e.target.value)}
+                  onChange={e => { userTypedRef.current = true; setQuery(e.target.value); }}
                   onKeyDown={e => e.key === 'Enter' && runSearch()}
                   placeholder="e.g. Best laptop under ₹70,000 for AI/ML with 16GB RAM..."
                   style={{
@@ -766,6 +777,11 @@ export default function SearchPage() {
                 <span style={{ width: 16, height: 16, border: '2px solid rgba(99,102,241,0.3)', borderTopColor: '#818cf8', borderRadius: '50%', animation: 'spin 0.7s linear infinite', display: 'inline-block' }} />
                 Running AI agents: Intent → Search → Review Analysis → Price Intelligence → Ranking…
               </div>
+              {slowWait && (
+                <p style={{ marginTop: 8, fontSize: 12, color: 'var(--text3)' }}>
+                  Waking up cloud backend &amp; fetching live Indian store prices (first load can take 20–45s)…
+                </p>
+              )}
             </div>
             {[0,1,2].map(i => (
               <div key={i} style={{ background: 'var(--card-bg)', borderRadius: 16, overflow: 'hidden', border: '1px solid var(--border)' }}>
@@ -822,11 +838,21 @@ export default function SearchPage() {
             <div style={{ fontSize: 48, marginBottom: 16, opacity: 0.4 }}>⌕</div>
             <p style={{ fontSize: 16, fontWeight: 600, marginBottom: 8, color: 'var(--text2)' }}>No products found</p>
             <p style={{ fontSize: 13, marginBottom: 20 }}>Try adjusting your search criteria</p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, maxWidth: 280, margin: '0 auto' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, maxWidth: 280, margin: '0 auto 16px' }}>
               {['Increase your budget', 'Broaden specifications', 'Try different keywords'].map(s => (
                 <div key={s} style={{ padding: '8px 14px', background: 'var(--surface2)', borderRadius: 8, border: '1px solid var(--border)' }}>→ {s}</div>
               ))}
             </div>
+            <button
+              onClick={() => runSearch()}
+              style={{
+                padding: '9px 20px', borderRadius: 9, cursor: 'pointer', fontSize: 13, fontWeight: 600,
+                background: 'rgba(99,102,241,0.16)', color: 'var(--accent2)',
+                border: '1px solid rgba(99,102,241,0.35)',
+              }}
+            >
+              ↻ Retry Search
+            </button>
           </div>
         )}
 

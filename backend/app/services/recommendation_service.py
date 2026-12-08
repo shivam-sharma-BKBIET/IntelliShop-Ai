@@ -84,7 +84,7 @@ class RecommendationService:
     def generate_recommendations(
         self, intent: IntentSchema, max_results: int = 5, db=None
     ) -> List[ProductRecommendation]:
-        products = product_service.search_products(intent, max_results=max_results * 2, db=db)
+        products = product_service.search_catalog_fast(intent, max_results=max_results * 2, db=db)
         if not products:
             return []
 

@@ -22,7 +22,7 @@ from bs4 import BeautifulSoup
 logger = logging.getLogger(__name__)
 
 _LIVE_STORE_CACHE: Dict[str, tuple[float, List[Dict[str, Any]]]] = {}
-_LIVE_CACHE_TTL_SEC = 90.0
+_LIVE_CACHE_TTL_SEC = 180.0
 
 _HEADERS = {
     "User-Agent": (
@@ -32,6 +32,13 @@ _HEADERS = {
     "Accept": "application/json, text/html, */*",
     "Accept-Language": "en-IN,en;q=0.9",
 }
+
+_HTTP_CLIENT = httpx.Client(
+    headers=_HEADERS,
+    timeout=httpx.Timeout(5.5, connect=2.5),
+    follow_redirects=True,
+    limits=httpx.Limits(max_connections=30, max_keepalive_connections=15),
+)
 
 _STOP_WORDS = {
     "best", "good", "top", "cheap", "cheaper", "budget", "under", "below", "within", "above",
@@ -260,7 +267,7 @@ def fetch_croma(query: str, limit: int = 8) -> List[Dict[str, Any]]:
     )
     items: List[Dict[str, Any]] = []
     try:
-        r = httpx.get(url, headers=_HEADERS, timeout=4.5)
+        r = _HTTP_CLIENT.get(url)
         if r.status_code != 200:
             return items
         data = r.json()
@@ -310,7 +317,7 @@ def fetch_reliance_digital(query: str, limit: int = 8) -> List[Dict[str, Any]]:
     url = f"https://www.reliancedigital.in/ext/raven-api/catalog/v1.0/products?q={quote_plus(query)}&page_size={limit}"
     items: List[Dict[str, Any]] = []
     try:
-        r = httpx.get(url, headers=_HEADERS, timeout=4.5)
+        r = _HTTP_CLIENT.get(url)
         if r.status_code != 200:
             return items
         data = r.json()
@@ -364,7 +371,7 @@ def fetch_tatacliq(query: str, limit: int = 8) -> List[Dict[str, Any]]:
     )
     items: List[Dict[str, Any]] = []
     try:
-        r = httpx.get(url, headers=_HEADERS, timeout=4.5)
+        r = _HTTP_CLIENT.get(url)
         if r.status_code != 200:
             return items
         data = r.json()
@@ -417,7 +424,7 @@ def fetch_amazon(query: str, limit: int = 8) -> List[Dict[str, Any]]:
     url = f"https://www.amazon.in/s?k={quote_plus(query)}"
     items: List[Dict[str, Any]] = []
     try:
-        r = httpx.get(url, headers=_HEADERS, timeout=4.5, follow_redirects=True)
+        r = _HTTP_CLIENT.get(url)
         if r.status_code != 200 or "captcha" in r.text.lower() or "robot check" in r.text.lower():
             return items
         soup = BeautifulSoup(r.text, "html.parser")
@@ -483,7 +490,7 @@ def fetch_snapdeal(query: str, limit: int = 8) -> List[Dict[str, Any]]:
     url = f"https://www.snapdeal.com/search?keyword={quote_plus(query)}"
     items: List[Dict[str, Any]] = []
     try:
-        r = httpx.get(url, headers=_HEADERS, timeout=4.5, follow_redirects=True)
+        r = _HTTP_CLIENT.get(url)
         if r.status_code != 200:
             return items
         soup = BeautifulSoup(r.text, "html.parser")
@@ -561,19 +568,26 @@ def search_all_live_stores(
             ("Snapdeal", fetch_snapdeal),
         ]
     all_items: List[Dict[str, Any]] = []
+    sources_hit: set[str] = set()
+    start_t = time.monotonic()
     pool = ThreadPoolExecutor(max_workers=len(fetchers))
     try:
         future_map = {pool.submit(fn, query, limit_per_store): name for name, fn in fetchers}
         try:
-            for fut in as_completed(future_map, timeout=4.8):
+            for fut in as_completed(future_map, timeout=5.8):
                 try:
-                    res = fut.result(timeout=4.5)
+                    res = fut.result(timeout=0.5)
                     if res:
                         all_items.extend(res)
+                        sources_hit.add(future_map[fut])
                 except Exception as exc:
                     logger.warning("Live store worker %s error: %s", future_map[fut], exc)
+                elapsed = time.monotonic() - start_t
+                # Fast-path early exit once strong live coverage is already collected
+                if (len(all_items) >= 8 and len(sources_hit) >= 2) or (len(all_items) >= 6 and elapsed >= 1.8):
+                    break
         except FuturesTimeoutError:
-            logger.info("Live store search hit 4.8s budget for '%s' (%d items collected)", query, len(all_items))
+            logger.info("Live store search hit 5.8s budget for '%s' (%d items collected)", query, len(all_items))
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
@@ -663,32 +677,31 @@ def fetch_live_reviews(source_url: str, max_reviews: int = 8) -> List[Dict[str, 
         return []
     reviews: List[Dict[str, Any]] = []
     try:
-        with httpx.Client(timeout=4.5, headers=_HEADERS, follow_redirects=True) as client:
-            resp = client.get(source_url)
-            if resp.status_code != 200 or "captcha" in resp.text.lower():
-                return []
-            soup = BeautifulSoup(resp.text, "html.parser")
-            for card in soup.select("div[data-hook='review']")[:max_reviews]:
-                author_el = card.select_one(".a-profile-name")
-                rating_el = card.select_one("i[data-hook='review-star-rating'] span, i.a-icon-star span")
-                title_el = card.select_one("a[data-hook='review-title'] span:last-child, span[data-hook='review-title']")
-                body_el = card.select_one("span[data-hook='review-body'] span")
-                date_el = card.select_one("span[data-hook='review-date']")
-                verified_el = card.select_one("span[data-hook='avp-badge']")
-                body = _clean_text(body_el.get_text(" ", strip=True) if body_el else "")
-                if not body or len(body) < 12:
-                    continue
-                rating_val = _parse_float(rating_el.get_text(" ", strip=True) if rating_el else "4.0") or 4.0
-                reviews.append({
-                    "id": str(uuid.uuid4()),
-                    "reviewer_name": _clean_text(author_el.get_text(" ", strip=True) if author_el else "Amazon Buyer")[:80],
-                    "rating": min(5.0, max(1.0, float(rating_val))),
-                    "title": _clean_text(title_el.get_text(" ", strip=True) if title_el else "Customer Review")[:180],
-                    "body": body[:800],
-                    "date": _clean_text(date_el.get_text(" ", strip=True) if date_el else "")[:60],
-                    "verified_purchase": bool(verified_el),
-                    "helpful_votes": 1,
-                })
+        resp = _HTTP_CLIENT.get(source_url)
+        if resp.status_code != 200 or "captcha" in resp.text.lower():
+            return []
+        soup = BeautifulSoup(resp.text, "html.parser")
+        for card in soup.select("div[data-hook='review']")[:max_reviews]:
+            author_el = card.select_one(".a-profile-name")
+            rating_el = card.select_one("i[data-hook='review-star-rating'] span, i.a-icon-star span")
+            title_el = card.select_one("a[data-hook='review-title'] span:last-child, span[data-hook='review-title']")
+            body_el = card.select_one("span[data-hook='review-body'] span")
+            date_el = card.select_one("span[data-hook='review-date']")
+            verified_el = card.select_one("span[data-hook='avp-badge']")
+            body = _clean_text(body_el.get_text(" ", strip=True) if body_el else "")
+            if not body or len(body) < 12:
+                continue
+            rating_val = _parse_float(rating_el.get_text(" ", strip=True) if rating_el else "4.0") or 4.0
+            reviews.append({
+                "id": str(uuid.uuid4()),
+                "reviewer_name": _clean_text(author_el.get_text(" ", strip=True) if author_el else "Amazon Buyer")[:80],
+                "rating": min(5.0, max(1.0, float(rating_val))),
+                "title": _clean_text(title_el.get_text(" ", strip=True) if title_el else "Customer Review")[:180],
+                "body": body[:800],
+                "date": _clean_text(date_el.get_text(" ", strip=True) if date_el else "")[:60],
+                "verified_purchase": bool(verified_el),
+                "helpful_votes": 1,
+            })
     except Exception as exc:
         logger.debug("Live review fetch skipped for %s: %s", source_url, exc)
     return reviews

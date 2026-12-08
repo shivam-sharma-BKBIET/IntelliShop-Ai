@@ -2,12 +2,36 @@ import axios from 'axios';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
+let lastWakePing = 0;
+
+/** Pre-warm cloud backend (e.g. Render free tier) so search is ready when user hits Enter. */
+export function wakeBackend(force = false) {
+  if (typeof window === 'undefined') return;
+  const now = Date.now();
+  if (!force && now - lastWakePing < 4 * 60 * 1000) return;
+  lastWakePing = now;
+  fetch(`${API_URL}/health`, { mode: 'cors', cache: 'no-store' }).catch(() => {});
+}
+
 const api = axios.create({
   baseURL: API_URL,
-  // watsonx.ai inference can take longer than a local API request.
+  // watsonx.ai & cold cloud wake-up can take longer than a local request.
   timeout: 90000,
   headers: { 'Content-Type': 'application/json' },
 });
+
+async function withColdRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err: unknown) {
+    const status = (err as { response?: { status?: number } })?.response?.status;
+    if (!status || status >= 502) {
+      await new Promise((r) => setTimeout(r, 1200));
+      return await fn();
+    }
+    throw err;
+  }
+}
 
 // Clear stale token automatically so every endpoint remains open for everyone
 api.interceptors.response.use(
@@ -22,14 +46,18 @@ api.interceptors.response.use(
 
 // Search products by text
 export async function searchProducts(query: string, filters?: Record<string, unknown>, maxResults = 10) {
-  const { data } = await api.post('/api/search', { query, filters, max_results: maxResults });
-  return data;
+  return withColdRetry(async () => {
+    const { data } = await api.post('/api/search', { query, filters, max_results: maxResults });
+    return data;
+  });
 }
 
 // Get recommendations
 export async function getRecommendations(query: string, preferences?: Record<string, unknown>, maxResults = 5) {
-  const { data } = await api.post('/api/recommend', { query, preferences, max_results: maxResults });
-  return data;
+  return withColdRetry(async () => {
+    const { data } = await api.post('/api/recommend', { query, preferences, max_results: maxResults });
+    return data;
+  });
 }
 
 // Compare products

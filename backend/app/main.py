@@ -9,6 +9,7 @@ from slowapi.util import get_remote_address
 import logging
 import os
 import threading
+import time
 from .config import settings
 from .database import engine, Base, SessionLocal, ensure_database_ready
 from . import models  # noqa: F401 — ensure models are registered
@@ -23,7 +24,8 @@ limiter = Limiter(key_func=get_remote_address, default_limits=["120/minute"])
 
 
 def _warm_catalog_background() -> None:
-    """Seed empty SQLite DB in a background thread so ASGI startup never blocks port binding."""
+    """Seed empty SQLite DB in a background thread after giving any initial user request priority."""
+    time.sleep(3.5)
     db = SessionLocal()
     try:
         from .services.product_service import product_service
